@@ -1,0 +1,31 @@
+name: tests
+
+# Runs on every push and on demand. Its own concurrency group so it can never
+# queue behind -- or cancel -- the trading cycle in bot.yml.
+on:
+  push:
+  workflow_dispatch: {}
+
+concurrency:
+  group: crypto-bot-tests
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Run tests
+        run: python -m pytest -q

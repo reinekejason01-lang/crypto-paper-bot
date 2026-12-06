@@ -1,0 +1,2 @@
+# Test-only. Never installed by the trading workflow.
+pytest==8.3.4
