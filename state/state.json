@@ -5,10 +5,13 @@
   "errors": [],
   "halted_reason": null,
   "kill_switch_tripped": false,
-  "last_bar": {},
+  "last_bar": {
+    "BTC/USD": "2026-12-05T00:00:00+00:00",
+    "ETH/USD": "2026-12-05T00:00:00+00:00"
+  },
   "last_run_id": null,
   "pending": {},
   "positions": {},
-  "updated_at": "2026-12-06T12:28:21+00:00",
+  "updated_at": "2026-12-06T13:42:41+00:00",
   "version": 1
 }
