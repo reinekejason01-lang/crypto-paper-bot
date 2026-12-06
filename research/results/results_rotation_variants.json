@@ -1,0 +1,70 @@
+{
+  "generated_at": "2026-12-06T10:29:34.972289+00:00",
+  "base_params": {
+    "top_k": 5,
+    "look": 30,
+    "rebal": 7,
+    "trend_n": 200
+  },
+  "variants": [
+    {
+      "variant": "base (top 5)",
+      "params": {"top_k": 5, "look": 30, "rebal": 7, "trend_n": 200},
+      "is_cagr": 0.9865, "is_sharpe": 1.21, "oos_cagr": 0.055, "oos_sharpe": 0.41,
+      "oos_dd": -0.7531, "exposure": 0.997, "trades": 439, "turnover": 54.05,
+      "months+": 50.0, "months": 46, "pos": 50.0, "flat": 2.2, "neg": 47.8,
+      "median": 0.08, "worst": -37.51, "income_1k_month": 33.37, "worst_streak": 11
+    },
+    {
+      "variant": "+ regime filter",
+      "params": {"top_k": 5, "look": 30, "rebal": 7, "trend_n": 200, "regime": 1},
+      "is_cagr": 1.274, "is_sharpe": 1.49, "oos_cagr": 0.1028, "oos_sharpe": 0.46,
+      "oos_dd": -0.5886, "exposure": 0.934, "trades": 393, "turnover": 38.25,
+      "months+": 34.8, "months": 46, "pos": 34.8, "flat": 21.7, "neg": 43.5,
+      "median": 0.0, "worst": -37.51, "income_1k_month": 35.69, "worst_streak": 11
+    },
+    {
+      "variant": "+ vol target 20%",
+      "params": {"top_k": 5, "look": 30, "rebal": 7, "trend_n": 200, "vol_target": 0.2},
+      "is_cagr": 0.3397, "is_sharpe": 1.5, "oos_cagr": 0.0867, "oos_sharpe": 0.51,
+      "oos_dd": -0.2687, "exposure": 0.997, "trades": 490, "turnover": 15.88,
+      "months+": 50.0, "months": 46, "pos": 50.0, "flat": 2.2, "neg": 47.8,
+      "median": 0.23, "worst": -12.6, "income_1k_month": 9.19, "worst_streak": 12
+    },
+    {
+      "variant": "+ regime + vol 20%",
+      "params": {"top_k": 5, "look": 30, "rebal": 7, "trend_n": 200, "regime": 1, "vol_target": 0.2},
+      "is_cagr": 0.354, "is_sharpe": 1.75, "oos_cagr": 0.0769, "oos_sharpe": 0.5,
+      "oos_dd": -0.2056, "exposure": 0.778, "trades": 430, "turnover": 10.67,
+      "months+": 41.3, "months": 46, "pos": 41.3, "flat": 21.7, "neg": 37.0,
+      "median": 0.0, "worst": -11.53, "income_1k_month": 8.32, "worst_streak": 12
+    },
+    {
+      "variant": "broad (top 10)",
+      "params": {"top_k": 10, "look": 30, "rebal": 7, "trend_n": 200},
+      "is_cagr": 1.0718, "is_sharpe": 1.26, "oos_cagr": 0.1318, "oos_sharpe": 0.51,
+      "oos_dd": -0.7358, "exposure": 0.997, "trades": 656, "turnover": 55.46,
+      "months+": 50.0, "months": 46, "pos": 50.0, "flat": 2.2, "neg": 47.8,
+      "median": 0.26, "worst": -28.81, "income_1k_month": 38.72, "worst_streak": 13
+    },
+    {
+      "variant": "broad + vol 20%",
+      "params": {"top_k": 10, "look": 30, "rebal": 7, "trend_n": 200, "vol_target": 0.2},
+      "is_cagr": 0.3374, "is_sharpe": 1.47, "oos_cagr": 0.1474, "oos_sharpe": 0.74,
+      "oos_dd": -0.2781, "exposure": 0.997, "trades": 678, "turnover": 17.11,
+      "months+": 50.0, "months": 46, "pos": 50.0, "flat": 2.2, "neg": 47.8,
+      "median": 0.01, "worst": -9.98, "income_1k_month": 14.64, "worst_streak": 14
+    },
+    {
+      "variant": "broad + regime + vol 20%",
+      "params": {"top_k": 10, "look": 30, "rebal": 7, "trend_n": 200, "regime": 1, "vol_target": 0.2},
+      "is_cagr": 0.352, "is_sharpe": 1.71, "oos_cagr": 0.14, "oos_sharpe": 0.78,
+      "oos_dd": -0.217, "exposure": 0.948, "trades": 617, "turnover": 11.35,
+      "months+": 41.3, "months": 46, "pos": 41.3, "flat": 21.7, "neg": 37.0,
+      "median": 0.0, "worst": -9.39, "income_1k_month": 13.99, "worst_streak": 14
+    }
+  ],
+  "best": "broad + regime + vol 20%",
+  "passes": false,
+  "verdict": "41.3% of months profitable (<50%)"
+}
