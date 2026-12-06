@@ -38,3 +38,20 @@
 2026-12-06T19:30:14Z [20261206T193007Z] RISK equity=$100,000.00 (paper) open_positions=0/2 exposure=0.0% of equity worst_case_loss=0.0% of equity
 2026-12-06T19:30:14Z [20261206T193007Z] cycle complete
 2026-12-06T19:30:14Z [20261206T193007Z] SUMMARY 2026-12-06 | ROT warming up | TREND warming up (894 bars, flat) | paper
+2026-12-06T21:38:49Z [20261206T213849Z] strategy=trend_ema params={"atr_n": 14, "fast": 12, "slow": 26, "stop_atr": 2.5, "trend_n": 200}
+2026-12-06T21:38:49Z [20261206T213849Z] config={"base_url": "https://paper-api.alpaca.markets", "daily_loss_limit_pct": 3.0, "lookback_bars": 400, "max_bar_age_hours": 36, "max_open_positions": 2, "max_position_pct": 25.0, "min_notional_usd": 25.0, "mode": "paper", "params": {"atr_n": 14, "fast": 12, "slow": 26, "stop_atr": 2.5, "trend_n": 200}, "risk_per_trade_pct": 1.0, "rotation": {"cost_bps": 25.0, "enabled": true, "initial_equity": 10000.0, "look": 30, "rebal": 7, "regime": true, "top_k": 10, "trend_n": 200, "universe": ["BTC/USD", "ETH/USD", "SOL/USD", "LTC/USD", "XRP/USD", "BCH/USD", "ADA/USD", "LINK/USD", "DOGE/USD", "DOT/USD", "AVAX/USD", "ATOM/USD", "XLM/USD", "ETC/USD", "FIL/USD", "ALGO/USD", "UNI/USD", "AAVE/USD", "MATIC/USD", "XTZ/USD"], "vol_target": 0.2}, "strategy": "trend_ema", "symbols": ["BTC/USD", "ETH/USD"], "systems": ["trend_ema", "rotation"], "timeframe": "1Day"}
+2026-12-06T21:38:49Z [20261206T213849Z] systems=['trend_ema', 'rotation']
+2026-12-06T21:39:03Z [20261206T213849Z] ROTATION: holding, next rebalance after 2026-12-06
+2026-12-06T21:39:03Z [20261206T213849Z] ROTATION equity $10,000.00 cash $10,000.00 holdings 0/20
+2026-12-06T21:39:03Z [20261206T213849Z] mode=paper equity=$100,000.00 open_positions=0
+2026-12-06T21:39:03Z [20261206T213849Z] ALPACA BARS BTC/USD 1Day: page 1 HTTP 200 got 448 (total 448) start=2025-09-14T21:39:03Z end=2026-12-06T21:39:03Z limit=600 next_page=no
+2026-12-06T21:39:04Z [20261206T213849Z] BTC/USD: last closed 1Day bar 2026-12-05 00:00Z close=43,021.33 live=46,654.02 atr=3,892.38 want_long=0 bar_age=21.7h
+2026-12-06T21:39:04Z [20261206T213849Z]   FLAT BTC/USD: no entry signal
+2026-12-06T21:39:04Z [20261206T213849Z] ALPACA BARS ETH/USD 1Day: page 1 HTTP 200 got 448 (total 448) start=2025-09-14T21:39:04Z end=2026-12-06T21:39:04Z limit=600 next_page=no
+2026-12-06T21:39:04Z [20261206T213849Z] ETH/USD: last closed 1Day bar 2026-12-05 00:00Z close=1,328.21 live=1,443.14 atr=120.91 want_long=0 bar_age=21.7h
+2026-12-06T21:39:04Z [20261206T213849Z]   FLAT ETH/USD: no entry signal
+2026-12-06T21:39:04Z [20261206T213849Z] RISK equity=$100,000.00 (paper) open_positions=0/2 exposure=0.0% of equity worst_case_loss=0.0% of equity
+2026-12-06T21:39:04Z [20261206T213849Z] cycle complete
+2026-12-06T21:39:04Z [20261206T213849Z] SUMMARY 2026-12-06 | ROT warming up | TREND warming up (894 bars, flat) | paper
+2026-12-06T21:39:04Z [20261206T213849Z] JOURNAL 2026-12-05T00:00:00+00:00 equity=$100,000.00 kill_switch=False reason=flat, no entry signal
+2026-12-06T21:39:04Z [20261206T213849Z] SHADOW rot_daily_k5_l30: would hold 0 (cash), shadow equity $10,000.00, no orders placed
