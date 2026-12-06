@@ -39,7 +39,7 @@ No bot behaviour was changed. `trend_ema` and `rotation` remain the defaults.
 One configuration per family is chosen on **in-sample Sharpe only**, then read once out of sample. The frequency column is the share of out-of-sample days on which at least one new position was opened.
 
 | Family | Selected config | IS CAGR | IS Sharpe | IS trades | OOS CAGR | OOS Sharpe | OOS DD | OOS trades | **% days with entry** | Avg open positions | OOS months + | Gate |
-|---|---|---|---|---|---|---|---|---|---|---|---|
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | xsec_momentum | `mom_k5_l90_weekly` | 67.50% | 1.07 | 429 | -17.32% | 0.08 | -81.5% | 447 | **8.6%** | 8.57 | 43.5% | fail |
 | xsec_reversal | `rev_k5_l7_3day` | 35.86% | 0.80 | 891 | -43.72% | -0.65 | -93.8% | 1023 | **22.4%** | 6.37 | 41.3% | fail |
 | rotation_daily | `rot_daily_k5_l30` | 90.57% | 1.34 | 1553 | 16.54% | 0.56 | -66.5% | 1829 | **32.9%** | 6.18 | 39.1% | fail |
