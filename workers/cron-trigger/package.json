@@ -1,0 +1,10 @@
+{
+  "name": "crypto-bot-cron-trigger",
+  "private": true,
+  "type": "module",
+  "description": "Free external clock that dispatches crypto-paper-bot's workflow every 10 minutes.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  }
+}
