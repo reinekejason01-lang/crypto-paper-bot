@@ -1,0 +1,23 @@
+{
+  "files": [
+    {
+      "path": "research/daily_scan.py",
+      "sha256": "24e0d68f111973c2a3fc2d81b01b9fe90eb5998f486a3b6d5f766d7155b38d38",
+      "gzip": true,
+      "parts": [
+        "research/_archive/ds.00",
+        "research/_archive/ds.01",
+        "research/_archive/ds.02",
+        "research/_archive/ds.03"
+      ]
+    },
+    {
+      "path": "research/fetch_daily_breadth.py",
+      "sha256": "69ff76807269cb37f8e7bb633c4d483ea423d19546b7984f1f45b3bfdc02b20f",
+      "gzip": true,
+      "parts": [
+        "research/_archive/fb.00"
+      ]
+    }
+  ]
+}
