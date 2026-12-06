@@ -1,0 +1,38 @@
+{
+  "mode": "paper",
+  "strategy": "trend_ema",
+  "params": {
+    "fast": 12,
+    "slow": 26,
+    "trend_n": 200,
+    "atr_n": 14,
+    "stop_atr": 2.5
+  },
+  "symbols": ["BTC/USD", "ETH/USD"],
+  "timeframe": "1Day",
+  "lookback_bars": 400,
+  "risk_per_trade_pct": 1.0,
+  "max_position_pct": 25.0,
+  "max_open_positions": 2,
+  "min_notional_usd": 25.0,
+  "daily_loss_limit_pct": 3.0,
+  "max_bar_age_hours": 36,
+  "systems": ["trend_ema", "rotation"],
+  "rotation": {
+    "enabled": true,
+    "universe": [
+      "BTC/USD", "ETH/USD", "SOL/USD", "LTC/USD", "XRP/USD", "BCH/USD",
+      "ADA/USD", "LINK/USD", "DOGE/USD", "DOT/USD", "AVAX/USD", "ATOM/USD",
+      "XLM/USD", "ETC/USD", "FIL/USD", "ALGO/USD", "UNI/USD", "AAVE/USD",
+      "MATIC/USD", "XTZ/USD"
+    ],
+    "top_k": 10,
+    "look": 30,
+    "rebal": 7,
+    "trend_n": 200,
+    "vol_target": 0.20,
+    "regime": true,
+    "cost_bps": 25.0,
+    "initial_equity": 10000.0
+  }
+}
