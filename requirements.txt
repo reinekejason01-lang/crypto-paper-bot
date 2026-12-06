@@ -1,0 +1,4 @@
+# Pinned. Plain REST via requests keeps the dependency tree tiny (fast free CI installs).
+requests==2.32.3
+numpy==1.26.4
+pandas==2.2.3
