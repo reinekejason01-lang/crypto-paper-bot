@@ -2,34 +2,10 @@
   "4Hour": {
     "trend_ema": {
       "by_cost": [
-        {
-          "cost_bps_per_side": 0.0,
-          "cagr": 0.0944,
-          "sharpe": 0.7,
-          "trades": 316,
-          "max_drawdown": -0.1236
-        },
-        {
-          "cost_bps_per_side": 10.0,
-          "cagr": 0.0535,
-          "sharpe": 0.43,
-          "trades": 316,
-          "max_drawdown": -0.158
-        },
-        {
-          "cost_bps_per_side": 20.0,
-          "cagr": 0.014,
-          "sharpe": 0.17,
-          "trades": 316,
-          "max_drawdown": -0.1988
-        },
-        {
-          "cost_bps_per_side": 25.0,
-          "cagr": -0.0051,
-          "sharpe": 0.04,
-          "trades": 316,
-          "max_drawdown": -0.2185
-        }
+        {"cost_bps_per_side": 0.0, "cagr": 0.0944, "sharpe": 0.7, "trades": 316, "max_drawdown": -0.1236},
+        {"cost_bps_per_side": 10.0, "cagr": 0.0535, "sharpe": 0.43, "trades": 316, "max_drawdown": -0.158},
+        {"cost_bps_per_side": 20.0, "cagr": 0.014, "sharpe": 0.17, "trades": 316, "max_drawdown": -0.1988},
+        {"cost_bps_per_side": 25.0, "cagr": -0.0051, "sharpe": 0.04, "trades": 316, "max_drawdown": -0.2185}
       ],
       "breakeven_bps_per_side": 23.664921465968586,
       "cagr_at_zero_cost": 0.0944,
@@ -37,34 +13,10 @@
     },
     "range_mr": {
       "by_cost": [
-        {
-          "cost_bps_per_side": 0.0,
-          "cagr": 0.0166,
-          "sharpe": 0.83,
-          "trades": 30,
-          "max_drawdown": -0.0321
-        },
-        {
-          "cost_bps_per_side": 10.0,
-          "cagr": 0.0134,
-          "sharpe": 0.67,
-          "trades": 30,
-          "max_drawdown": -0.0326
-        },
-        {
-          "cost_bps_per_side": 20.0,
-          "cagr": 0.0102,
-          "sharpe": 0.51,
-          "trades": 30,
-          "max_drawdown": -0.033
-        },
-        {
-          "cost_bps_per_side": 25.0,
-          "cagr": 0.0086,
-          "sharpe": 0.43,
-          "trades": 30,
-          "max_drawdown": -0.0333
-        }
+        {"cost_bps_per_side": 0.0, "cagr": 0.0166, "sharpe": 0.83, "trades": 30, "max_drawdown": -0.0321},
+        {"cost_bps_per_side": 10.0, "cagr": 0.0134, "sharpe": 0.67, "trades": 30, "max_drawdown": -0.0326},
+        {"cost_bps_per_side": 20.0, "cagr": 0.0102, "sharpe": 0.51, "trades": 30, "max_drawdown": -0.033},
+        {"cost_bps_per_side": 25.0, "cagr": 0.0086, "sharpe": 0.43, "trades": 30, "max_drawdown": -0.0333}
       ],
       "breakeven_bps_per_side": null,
       "cagr_at_zero_cost": 0.0166,
@@ -72,34 +24,10 @@
     },
     "donchian_vol": {
       "by_cost": [
-        {
-          "cost_bps_per_side": 0.0,
-          "cagr": 0.0406,
-          "sharpe": 0.42,
-          "trades": 121,
-          "max_drawdown": -0.1328
-        },
-        {
-          "cost_bps_per_side": 10.0,
-          "cagr": 0.0256,
-          "sharpe": 0.28,
-          "trades": 121,
-          "max_drawdown": -0.1475
-        },
-        {
-          "cost_bps_per_side": 20.0,
-          "cagr": 0.0108,
-          "sharpe": 0.15,
-          "trades": 121,
-          "max_drawdown": -0.1625
-        },
-        {
-          "cost_bps_per_side": 25.0,
-          "cagr": 0.0035,
-          "sharpe": 0.09,
-          "trades": 121,
-          "max_drawdown": -0.1698
-        }
+        {"cost_bps_per_side": 0.0, "cagr": 0.0406, "sharpe": 0.42, "trades": 121, "max_drawdown": -0.1328},
+        {"cost_bps_per_side": 10.0, "cagr": 0.0256, "sharpe": 0.28, "trades": 121, "max_drawdown": -0.1475},
+        {"cost_bps_per_side": 20.0, "cagr": 0.0108, "sharpe": 0.15, "trades": 121, "max_drawdown": -0.1625},
+        {"cost_bps_per_side": 25.0, "cagr": 0.0035, "sharpe": 0.09, "trades": 121, "max_drawdown": -0.1698}
       ],
       "breakeven_bps_per_side": null,
       "cagr_at_zero_cost": 0.0406,
@@ -107,34 +35,10 @@
     },
     "pullback_ema": {
       "by_cost": [
-        {
-          "cost_bps_per_side": 0.0,
-          "cagr": 0.0021,
-          "sharpe": 0.07,
-          "trades": 553,
-          "max_drawdown": -0.1793
-        },
-        {
-          "cost_bps_per_side": 10.0,
-          "cagr": -0.0647,
-          "sharpe": -0.58,
-          "trades": 553,
-          "max_drawdown": -0.2328
-        },
-        {
-          "cost_bps_per_side": 20.0,
-          "cagr": -0.1271,
-          "sharpe": -1.22,
-          "trades": 553,
-          "max_drawdown": -0.4142
-        },
-        {
-          "cost_bps_per_side": 25.0,
-          "cagr": -0.1567,
-          "sharpe": -1.53,
-          "trades": 553,
-          "max_drawdown": -0.4881
-        }
+        {"cost_bps_per_side": 0.0, "cagr": 0.0021, "sharpe": 0.07, "trades": 553, "max_drawdown": -0.1793},
+        {"cost_bps_per_side": 10.0, "cagr": -0.0647, "sharpe": -0.58, "trades": 553, "max_drawdown": -0.2328},
+        {"cost_bps_per_side": 20.0, "cagr": -0.1271, "sharpe": -1.22, "trades": 553, "max_drawdown": -0.4142},
+        {"cost_bps_per_side": 25.0, "cagr": -0.1567, "sharpe": -1.53, "trades": 553, "max_drawdown": -0.4881}
       ],
       "breakeven_bps_per_side": 0.3143712574850299,
       "cagr_at_zero_cost": 0.0021,
@@ -142,34 +46,10 @@
     },
     "rsi2_trend": {
       "by_cost": [
-        {
-          "cost_bps_per_side": 0.0,
-          "cagr": -0.0255,
-          "sharpe": -0.63,
-          "trades": 209,
-          "max_drawdown": -0.1316
-        },
-        {
-          "cost_bps_per_side": 10.0,
-          "cagr": -0.049,
-          "sharpe": -1.22,
-          "trades": 209,
-          "max_drawdown": -0.1808
-        },
-        {
-          "cost_bps_per_side": 20.0,
-          "cagr": -0.072,
-          "sharpe": -1.78,
-          "trades": 209,
-          "max_drawdown": -0.2536
-        },
-        {
-          "cost_bps_per_side": 25.0,
-          "cagr": -0.0832,
-          "sharpe": -2.05,
-          "trades": 209,
-          "max_drawdown": -0.2882
-        }
+        {"cost_bps_per_side": 0.0, "cagr": -0.0255, "sharpe": -0.63, "trades": 209, "max_drawdown": -0.1316},
+        {"cost_bps_per_side": 10.0, "cagr": -0.049, "sharpe": -1.22, "trades": 209, "max_drawdown": -0.1808},
+        {"cost_bps_per_side": 20.0, "cagr": -0.072, "sharpe": -1.78, "trades": 209, "max_drawdown": -0.2536},
+        {"cost_bps_per_side": 25.0, "cagr": -0.0832, "sharpe": -2.05, "trades": 209, "max_drawdown": -0.2882}
       ],
       "breakeven_bps_per_side": null,
       "cagr_at_zero_cost": -0.0255,
@@ -177,34 +57,10 @@
     },
     "squeeze_breakout": {
       "by_cost": [
-        {
-          "cost_bps_per_side": 0.0,
-          "cagr": -0.0637,
-          "sharpe": -0.47,
-          "trades": 306,
-          "max_drawdown": -0.3244
-        },
-        {
-          "cost_bps_per_side": 10.0,
-          "cagr": -0.0993,
-          "sharpe": -0.78,
-          "trades": 306,
-          "max_drawdown": -0.3856
-        },
-        {
-          "cost_bps_per_side": 20.0,
-          "cagr": -0.1335,
-          "sharpe": -1.07,
-          "trades": 306,
-          "max_drawdown": -0.447
-        },
-        {
-          "cost_bps_per_side": 25.0,
-          "cagr": -0.1502,
-          "sharpe": -1.22,
-          "trades": 306,
-          "max_drawdown": -0.4753
-        }
+        {"cost_bps_per_side": 0.0, "cagr": -0.0637, "sharpe": -0.47, "trades": 306, "max_drawdown": -0.3244},
+        {"cost_bps_per_side": 10.0, "cagr": -0.0993, "sharpe": -0.78, "trades": 306, "max_drawdown": -0.3856},
+        {"cost_bps_per_side": 20.0, "cagr": -0.1335, "sharpe": -1.07, "trades": 306, "max_drawdown": -0.447},
+        {"cost_bps_per_side": 25.0, "cagr": -0.1502, "sharpe": -1.22, "trades": 306, "max_drawdown": -0.4753}
       ],
       "breakeven_bps_per_side": null,
       "cagr_at_zero_cost": -0.0637,
