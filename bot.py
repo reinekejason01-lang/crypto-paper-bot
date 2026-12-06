@@ -512,32 +512,129 @@ def fetch_coinbase_history(symbol: str, start: datetime, end: datetime,
     return df[~df.index.duplicated(keep="last")].sort_index()
 
 
+class DataError(RuntimeError):
+    """A market-data request failed. Carries the HTTP status so summary.txt can
+    show a fault instead of a shrug."""
+
+    def __init__(self, msg: str, status: int | None = None):
+        super().__init__(msg)
+        self.status = status
+
+
 def fetch_alpaca_crypto_bars(api_key: str, api_secret: str, symbol: str,
-                             timeframe: str = "1Day", limit: int = 1000,
-                             pages: int = 1, data_url: str = DATA_URL) -> pd.DataFrame:
+                             timeframe: str = "1Day",
+                             start: datetime | None = None,
+                             end: datetime | None = None,
+                             limit: int = 1000, pages: int = 5,
+                             data_url: str = DATA_URL,
+                             log: Logger | None = None) -> pd.DataFrame:
+    """OHLCV from Alpaca's crypto bars endpoint.
+
+    `start` MUST be sent. Alpaca documents its default as "the beginning of the
+    current day", so a 1Day request without `start` asks for today only -- whose
+    single bar is still forming and gets dropped, leaving zero bars. That was
+    the live-run bug: valid keys, HTTP 200, nothing to compute on.
+
+    `limit` caps the page, and per Alpaca's docs it counts data points across
+    all requested symbols, not per symbol, so the caller requests one symbol and
+    follows `next_page_token` until it runs out.
+    """
     headers = {"APCA-API-KEY-ID": api_key, "APCA-API-SECRET-KEY": api_secret,
                "accept": "application/json"}
+    start = start or (_now() - timedelta(days=400))
+    end = end or _now()
     rows: list[dict] = []
-    token = None
-    for _ in range(max(1, pages)):
-        params = {"symbols": symbol, "timeframe": timeframe, "limit": limit}
+    token, status, page = None, None, 0
+    while page < max(1, pages):
+        page += 1
+        params = {"symbols": symbol, "timeframe": timeframe,
+                  "start": _iso(start), "end": _iso(end),
+                  "limit": limit, "sort": "asc"}
         if token:
             params["page_token"] = token
-        r = requests.get(f"{data_url}/v1beta3/crypto/us/bars", params=params,
-                         headers=headers, timeout=30)
-        r.raise_for_status()
-        payload = r.json()
+        try:
+            r = requests.get(f"{data_url}/v1beta3/crypto/us/bars", params=params,
+                             headers=headers, timeout=30)
+        except requests.RequestException as exc:
+            raise DataError(f"Alpaca bars request failed for {symbol}: {exc}") from exc
+        status = r.status_code
+        if r.status_code >= 400:
+            detail = (f"HTTP {r.status_code} {r.request.url} "
+                      f"body={' '.join(r.text.split())[:200]!r}")
+            if log:
+                log(f"ALPACA BARS {symbol} {timeframe}: {detail}")
+            raise DataError(f"Alpaca bars {detail}", r.status_code)
+        try:
+            payload = r.json()
+        except ValueError:
+            if log:
+                log(f"ALPACA BARS {symbol} {timeframe}: HTTP {r.status_code} "
+                    f"non-JSON body={r.text[:200]!r}")
+            raise DataError(f"Alpaca bars HTTP {r.status_code} returned non-JSON "
+                            f"body={r.text[:120]!r}", r.status_code)
         chunk = (payload.get("bars") or {}).get(symbol) or []
-        rows = chunk + rows
+        rows.extend(chunk)
         token = payload.get("next_page_token")
+        if log:
+            log(f"ALPACA BARS {symbol} {timeframe}: page {page} HTTP {r.status_code} "
+                f"got {len(chunk)} (total {len(rows)}) start={params['start']} "
+                f"end={params['end']} limit={limit} next_page={'yes' if token else 'no'}")
         if not token or not chunk:
             break
     if not rows:
-        raise RuntimeError(f"Alpaca returned no bars for {symbol} ({timeframe})")
+        raise DataError(f"Alpaca returned 0 bars for {symbol} {timeframe} "
+                        f"start={_iso(start)} end={_iso(end)} (HTTP {status})", status)
     df = pd.DataFrame(rows)
     df["t"] = pd.to_datetime(df["t"], utc=True)
     df = df.rename(columns={"o": "open", "h": "high", "l": "low", "c": "close", "v": "volume"})
     return df.drop_duplicates(subset="t", keep="last").set_index("t").sort_index()[BARS]
+
+
+def fetch_trend_bars(cfg: dict, log: Logger, symbol: str, timeframe: str,
+                     lookback: int) -> tuple[pd.DataFrame, str]:
+    """Closed bars for the trend lane: Alpaca first, Coinbase as a loud fallback.
+
+    The trend lane must never be silently blind. Every failure to reach 260
+    usable bars is logged with the request and the HTTP status, the fallback
+    announces itself, and the summary carries the fault.
+    """
+    src = SOURCE_TF[timeframe]
+    need = max(int(lookback), 260)
+    src_bars = need * BARS_PER_BUCKET[timeframe] if src != timeframe else need
+    span = timedelta(seconds=ALPACA_TF_SECONDS[src] * (src_bars + BARS_PER_BUCKET[timeframe] * 2))
+    start, end = _now() - span, _now()
+
+    problem = None
+    try:
+        raw = fetch_alpaca_crypto_bars(cfg["api_key"], cfg["api_secret"], symbol,
+                                       timeframe=src, start=start, end=end,
+                                       limit=min(10000, src_bars + 200), pages=5, log=log)
+        raw = drop_forming_bar(raw, src)
+        bars = resample_ohlcv(raw, timeframe) if src != timeframe else raw
+        if len(bars) >= 260:
+            return bars, "alpaca"
+        problem = f"Alpaca gave only {len(bars)} closed {timeframe} bars (need 260)"
+    except DataError as exc:
+        problem = str(exc)
+    except Exception as exc:
+        problem = f"Alpaca bars {type(exc).__name__}: {exc}"
+
+    log(f"DATA FALLBACK {symbol}: {problem} -- trying Coinbase candles instead")
+    gran = 86400 if timeframe == "1Day" else 3600
+    cb_span = timedelta(seconds=gran * (src_bars + 120))
+    try:
+        raw = fetch_coinbase_history(symbol, _now() - cb_span, _now(),
+                                     granularity=gran, pause=0.05)
+        raw = raw.iloc[:-1]                      # drop the still-forming candle
+        # Only 4Hour is built FROM hourly candles; 1Day and 1Hour are used as-is.
+        bars = resample_ohlcv(raw, timeframe) if timeframe == "4Hour" else raw
+    except Exception as exc:
+        raise DataError(f"{problem}; Coinbase fallback also failed: {exc}") from exc
+    if len(bars) < 260:
+        raise DataError(f"{problem}; Coinbase fallback gave only {len(bars)} {timeframe} bars")
+    log(f"DATA FALLBACK OK {symbol}: {len(bars)} closed {timeframe} bars from Coinbase, "
+        f"Alpaca gave nothing usable ({problem})")
+    return bars, "coinbase"
 
 
 def fetch_alpaca_latest_price(api_key: str, api_secret: str, symbol: str,
@@ -846,8 +943,8 @@ def performance_extras(eq: pd.Series, trade_log: list, initial: float) -> dict:
     The income figures are the average monthly percentage return applied to a
     fixed notional, so they answer 'if this ran on $1,000 / R10,000, what would a
     typical month pay after costs?'. They are averages, not promises: the spread
-    of monthly returns is reported alongside so nobody mistakes the mean for
-    the experience.
+    of monthly returns is reported alongside so nobody mistakes the mean for the
+    experience.
     """
     years = max((eq.index[-1] - eq.index[0]).days / 365.25, 1e-9)
     m = eq.resample("ME").last()
@@ -968,6 +1065,8 @@ MAX_LOG_LINES = 4000
 class Logger:
     def __init__(self, run_id: str):
         self.run_id, self.lines = run_id, []
+        # Filled by cycle() so write_summary can tell a fault from a quiet market.
+        self.trend_status = {"errors": [], "bars": {}, "fallback": False, "positions": 0}
 
     def __call__(self, msg: str) -> None:
         line = f"{_now():%Y-%m-%dT%H:%M:%SZ} [{self.run_id}] {msg}"
@@ -1072,26 +1171,30 @@ def cycle(cfg: dict, log: Logger, dry_run: bool = False) -> int:
     # ---- per symbol ---------------------------------------------------------
     for sym in cfg["symbols"]:
         try:
-            src = SOURCE_TF[tf]
             if dry_run:
                 end = _now()
                 hours = cfg["lookback_bars"] * (24 if tf == "1Day" else 4)
                 raw = fetch_coinbase_history(sym, end - timedelta(days=hours // 24 + 15), end,
                                              granularity=3600, pause=0.05)
                 bars = resample_ohlcv(raw, tf) if tf != "1Hour" else raw.iloc[:-1]
+                source = "coinbase"
             else:
-                raw = fetch_alpaca_crypto_bars(cfg["api_key"], cfg["api_secret"], sym, timeframe=src,
-                                               limit=1000, pages=4 if src == "1Hour" else 1)
-                raw = drop_forming_bar(raw, src)
-                bars = resample_ohlcv(raw, tf) if src != tf else raw
+                bars, source = fetch_trend_bars(cfg, log, sym, tf, int(cfg["lookback_bars"]))
         except Exception as exc:
+            status = getattr(exc, "status", None)
+            brief = f"{sym} HTTP {status}" if status else f"{sym} {type(exc).__name__}"
             log(f"DATA ERROR {sym}: {exc} -- skipping this symbol this cycle")
+            log.trend_status["errors"].append(brief)
             state.setdefault("errors", []).append(f"{today} {sym}: {exc}")
             continue
 
         if len(bars) < 260:
             log(f"DATA {sym}: only {len(bars)} closed bars, need 260 -- skipping")
+            log.trend_status["errors"].append(f"{sym} only {len(bars)} bars")
             continue
+        log.trend_status["bars"][sym] = len(bars)
+        if source != "alpaca" and not dry_run:
+            log.trend_status["fallback"] = True
 
         df = apply_strategy(cfg["strategy"], bars, p)
         last_ts, row = df.index[-1], df.iloc[-1]
@@ -1215,6 +1318,7 @@ def cycle(cfg: dict, log: Logger, dry_run: bool = False) -> int:
 
     state["errors"] = state.get("errors", [])[-50:]
     save_state(state_file, state)
+    log.trend_status["positions"] = len(state["positions"])
     if not dry_run:
         _record_daily(PAPER_DIR / "trend_equity.csv", today,
                       {"date": today, "equity": round(float(equity), 2),
@@ -1282,7 +1386,10 @@ def _load_curve(path: Path) -> pd.Series:
         parts = line.split(",")
         if len(parts) >= 2:
             try:
-                rows.append((pd.Timestamp(parts[0]), float(parts[1])))
+                ts = pd.Timestamp(parts[0])
+                if ts.tzinfo is None:
+                    ts = ts.tz_localize("UTC")   # CSV dates are UTC; month bounds are tz-aware
+                rows.append((ts, float(parts[1])))
             except ValueError:
                 continue
     if not rows:
@@ -1312,24 +1419,55 @@ def curve_stats(path: Path) -> dict:
             "final": round(float(eq.iloc[-1]), 2), "points": len(eq)}
 
 
-def rotation_weights(closes: pd.DataFrame, p: dict) -> dict:
-    """Target weights from the LAST CLOSED bar only -- strictly causal."""
+def rotation_weights(closes: pd.DataFrame, p: dict, diag: list | None = None) -> dict:
+    """Target weights from the LAST CLOSED bar only -- strictly causal.
+
+    `diag`, when passed, collects one line per symbol saying whether it
+    qualified and why not, so a 0-holding rebalance is explainable in the log.
+    """
+    def note(msg: str) -> None:
+        if diag is not None:
+            diag.append(msg)
+
     look, top_k, trend_n = int(p["look"]), int(p["top_k"]), int(p["trend_n"])
     if len(closes) < max(trend_n, look + 1) + 1:
+        note(f"no decision: {len(closes)} bars, need {max(trend_n, look + 1) + 1}")
         return {}
     if p.get("regime") and "BTC/USD" in closes.columns:
         btc = closes["BTC/USD"].dropna()
         if len(btc) < 200:
+            note(f"no decision: BTC/USD has {len(btc)} bars, need 200 for the regime filter")
             return {}
-        if float(btc.iloc[-1]) <= float(btc.rolling(200, min_periods=200).mean().iloc[-1]):
+        btc_ma = float(btc.rolling(200, min_periods=200).mean().iloc[-1])
+        if float(btc.iloc[-1]) <= btc_ma:
+            note(f"regime OFF: BTC/USD {float(btc.iloc[-1]):,.0f} is at/below its 200-day "
+                 f"average {btc_ma:,.0f} -> sit in cash")
+            note(f"regime gate blocks all {len(closes.columns)} symbols this cycle -- "
+                 f"0 holdings is the filter working, not a data fault")
             return {}          # whole market in a downtrend: sit in cash
+        note(f"regime ON: BTC/USD {float(btc.iloc[-1]):,.0f} above its 200-day "
+             f"average {btc_ma:,.0f}")
     last = closes.iloc[-1]
     ret = last / closes.iloc[-look - 1] - 1.0
     above = last > closes.rolling(trend_n, min_periods=trend_n).mean().iloc[-1]
-    ranked = ret.where(above.reindex(ret.index).fillna(False)).dropna()
+    above = above.reindex(ret.index).fillna(False).astype(bool)
+    for sym in ret.index:
+        if pd.isna(last[sym]) or pd.isna(ret[sym]):
+            note(f"reject {sym}: no price / not enough history on the last closed bar")
+        elif not bool(above[sym]):
+            note(f"reject {sym}: below its {trend_n}-day average "
+                 f"({float(ret[sym]) * 100:+.1f}% over {look}d)")
+        else:
+            note(f"qualify {sym}: {float(ret[sym]) * 100:+.1f}% over {look}d, "
+                 f"above {trend_n}d")
+    ranked = ret.where(above).dropna().sort_values(ascending=False)
     if ranked.empty:
         return {}
     picks = list(ranked.nlargest(top_k).index)
+    for rank, sym in enumerate(ranked.index, start=1):
+        if sym not in picks:
+            note(f"reject {sym}: rank {rank} at {float(ranked[sym]) * 100:+.1f}% over {look}d, "
+                 f"outside top {top_k}")
     scale = 1.0
     vt = p.get("vol_target")
     if vt:
@@ -1338,6 +1476,10 @@ def rotation_weights(closes: pd.DataFrame, p: dict) -> dict:
             vol = float(sub.mean(axis=1).std(ddof=0) * (365 ** 0.5))
             if vol > 0:
                 scale = min(1.0, float(vt) / vol)
+                note(f"vol scale {scale:.2f}: realised {vol * 100:.0f}% annualised vs "
+                     f"target {float(vt) * 100:.0f}%")
+    note(f"holds {len(picks)}/{len(closes.columns)} at {scale / len(picks) * 100:.1f}% of "
+         f"equity each: {', '.join(picks)}")
     return {s: scale / len(picks) for s in picks}
 
 
@@ -1377,7 +1519,10 @@ def rotation_cycle(cfg: dict, log: Logger, dry_run: bool = False) -> None:
     last = st.get("last_rebalance")
     due = last is None or (_now().date() - datetime.fromisoformat(str(last)).date()).days >= int(p["rebal"])
     if due:
-        w = rotation_weights(panel, p)
+        diag: list[str] = []
+        w = rotation_weights(panel, p, diag)
+        for line in diag:
+            log(f"ROTATION {line}")
         equity = st["cash"] + sum(v["qty"] * float(px[s]) for s, v in st["positions"].items()
                                   if s in px.index and pd.notna(px[s]))
         rate = float(p["cost_bps"]) / 10_000.0
@@ -1440,6 +1585,8 @@ def write_summary(log: Logger) -> None:
     rot = curve_stats(PAPER_DIR / "rotation_equity.csv")
     trd = curve_stats(PAPER_DIR / "trend_equity.csv")
 
+    status = getattr(log, "trend_status", {}) or {}
+
     def fmt(name: str, s: dict) -> str:
         if not s or s.get("mtd") is None:
             return f"{name} warming up"
@@ -1450,7 +1597,22 @@ def write_summary(log: Logger) -> None:
             bits.append(f"{s['months_pos']:.0f}% months+")
         return " ".join(bits)
 
-    line = f"{_now():%Y-%m-%d} | {fmt('ROT', rot)} | {fmt('TREND', trd)} | paper"
+    def fmt_trend(s: dict) -> str:
+        """A data fault and a quiet market must not read the same."""
+        errs = status.get("errors") or []
+        if errs:
+            return "TREND DATA ERROR " + ", ".join(errs[:2])
+        note = " (Coinbase fallback)" if status.get("fallback") else ""
+        if not s or s.get("mtd") is None:
+            bars = sum((status.get("bars") or {}).values())
+            got = f"{bars} bars, flat" if bars else "no bars yet"
+            return f"TREND warming up ({got}){note}"
+        line = fmt("TREND", s)
+        if not status.get("positions"):
+            line += " flat"
+        return line + note
+
+    line = f"{_now():%Y-%m-%d} | {fmt('ROT', rot)} | {fmt_trend(trd)} | paper"
     PAPER_DIR.mkdir(parents=True, exist_ok=True)
     (PAPER_DIR / "summary.txt").write_text(line + "\n")
     for name, s in (("rotation", rot), ("trend", trd)):
