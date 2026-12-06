@@ -41,6 +41,10 @@ import numpy as np
 import pandas as pd
 import requests
 
+import guard
+import journal
+import shadow
+
 # --------------------------------------------------------------------------- #
 # CONFIG
 # --------------------------------------------------------------------------- #
@@ -1248,6 +1252,8 @@ class Logger:
         self.failures: list[str] = []
         # Filled by cycle() so write_summary can tell a fault from a quiet market.
         self.trend_status = {"errors": [], "bars": {}, "fallback": False, "positions": 0}
+        # Filled by cycle()/rotation_cycle()/main() for the daily journal.
+        self.run_facts: dict = {}
 
     def register_secrets(self, values) -> None:
         """Remember the live credentials so no log line can ever contain them."""
@@ -1302,6 +1308,7 @@ def cycle(cfg: dict, log: Logger, dry_run: bool = False) -> int:
     state = load_state(state_file)
     tf, p = cfg["timeframe"], cfg["params"]
     rc, seen_prices = 0, {}
+    entered, exited, capped = [], [], 0
 
     # ---- account, kill switch ------------------------------------------------
     if dry_run:
@@ -1329,6 +1336,20 @@ def cycle(cfg: dict, log: Logger, dry_run: bool = False) -> int:
         state["kill_switch_tripped"] = True
         state["halted_reason"] = (f"daily loss limit: equity ${equity:,.2f} is {limit}% "
                                   f"under day start ${day_start:,.2f}")
+    # ---- drawdown guard (fail closed) ---------------------------------------
+    try:
+        peak_equity = guard.read_peak(state, equity)
+    except guard.GuardError as exc:
+        raise StateError(f"drawdown guard cannot read peak equity ({exc}) -- refusing to trade")
+    drawdown = guard.drawdown_pct(peak_equity, equity)
+    if drawdown > guard.KILL_DRAWDOWN_PCT:
+        was_tripped = bool(state.get("kill_switch_tripped"))
+        state["kill_switch_tripped"] = True
+        if not was_tripped:
+            state["halted_reason"] = (
+                f"drawdown kill switch: equity ${equity:,.2f} is {drawdown:.2f}% under peak "
+                f"${peak_equity:,.2f} (limit {guard.KILL_DRAWDOWN_PCT:.0f}%)")
+        log(f"DRAWDOWN HALT -- {drawdown:.2f}% under peak ${peak_equity:,.2f}; no new entries")
     if state.get("kill_switch_tripped"):
         log(f"KILL SWITCH ACTIVE -- no new entries today ({state.get('halted_reason')})")
 
@@ -1450,6 +1471,7 @@ def cycle(cfg: dict, log: Logger, dry_run: bool = False) -> int:
                     })
                     state["closed_trades"] = state["closed_trades"][-200:]
                     state["positions"].pop(sym, None)
+                    exited.append(sym)
                 state["last_bar"][sym] = last_ts.isoformat()
                 continue
             log(f"  HOLD {sym}: in position, stop ${stop:,.2f}, live ${live_price:,.2f}")
@@ -1480,6 +1502,14 @@ def cycle(cfg: dict, log: Logger, dry_run: bool = False) -> int:
             state["last_bar"][sym] = last_ts.isoformat()
             continue
 
+        allowed, why_not = guard.check_order(equity, state["positions"],
+                                             {**seen_prices, sym: live_price}, sym, notional, cfg)
+        if not allowed:
+            log(f"  SKIP {sym}: exposure cap -- {why_not}")
+            state["last_bar"][sym] = last_ts.isoformat()
+            capped += 1
+            continue
+
         log(f"  ENTRY {sym}: notional=${notional:,.2f} stop=${stop:,.2f} "
             f"(risk {cfg['risk_per_trade_pct']}% = ${equity * cfg['risk_per_trade_pct'] / 100:,.2f})")
 
@@ -1487,6 +1517,7 @@ def cycle(cfg: dict, log: Logger, dry_run: bool = False) -> int:
             state["positions"][sym] = {"qty": notional / live_price, "entry_price": live_price,
                                        "stop": stop, "notional": notional}
             state["last_bar"][sym] = last_ts.isoformat()
+            entered.append(sym)
             continue
 
         # Mark the bar BEFORE the order goes out: a crash mid-flight means the
@@ -1507,6 +1538,7 @@ def cycle(cfg: dict, log: Logger, dry_run: bool = False) -> int:
                     "entry_at": _now().isoformat(timespec="seconds"),
                     "signal_bar": last_ts.isoformat(),
                 }
+                entered.append(sym)
             elif status in ("rejected", "canceled", "cancelled", "expired"):
                 log(f"  ENTRY {sym} did not fill ({status}) -- nothing recorded")
             else:
@@ -1530,6 +1562,15 @@ def cycle(cfg: dict, log: Logger, dry_run: bool = False) -> int:
                       {"date": today, "equity": round(float(equity), 2),
                        "positions": len(state["positions"]),
                        "kill_switch": int(bool(state.get("kill_switch_tripped")))})
+    log.run_facts.update({
+        "equity": round(float(equity), 2), "peak_equity": round(float(peak_equity), 2),
+        "kill_switch": bool(state.get("kill_switch_tripped")),
+        "halted_reason": state.get("halted_reason"),
+        "bars": int(sum((log.trend_status.get("bars") or {}).values())),
+        "bar": max(state["last_bar"].values()) if state.get("last_bar") else None,
+        "entered": entered, "exited": exited, "capped": capped,
+        "trend_regime": "active" if log.trend_status.get("bars") else "warming",
+    })
     log("cycle complete")
     return rc
 
@@ -1785,6 +1826,9 @@ def rotation_cycle(cfg: dict, log: Logger, dry_run: bool = False) -> None:
                    "rebalances": int(st["rebalances"])})
     log(f"ROTATION equity ${equity:,.2f} cash ${st['cash']:,.2f} "
         f"holdings {len(st['positions'])}/{len(p['universe'])}")
+    log.run_facts["rot_regime"] = "active" if st["positions"] else "active-flat"
+    log.run_facts["rot_equity"] = round(equity, 2)
+    return panel
 
 
 def write_summary(log: Logger) -> None:
@@ -1831,6 +1875,77 @@ def write_summary(log: Logger) -> None:
     log(f"SUMMARY {line}")
 
 
+CHAMPIONS_PATH = "champions.json"   # inside PAPER_DIR
+
+
+def _champion_record(cfg: dict) -> dict:
+    """The champion is whatever config.json runs. Its stats come from the report, not from hope."""
+    return {
+        "name": "trend_ema_live",
+        "system": "trend",
+        "config": (f"strategy={cfg.get('strategy')} params={json.dumps(cfg.get('params'), sort_keys=True)} "
+                   f"symbols={','.join(cfg.get('symbols') or [])} {cfg.get('timeframe')} bars, "
+                   f"risk {cfg.get('risk_per_trade_pct')}%/trade, max {cfg.get('max_open_positions')} positions, "
+                   f"{cfg.get('max_position_pct')}% cap, {cfg.get('daily_loss_limit_pct')}% daily loss limit"),
+        "measured": {
+            "window": "out of sample on 1Day bars (research/results/report_income.md)",
+            "cagr_pct": -0.55, "sharpe": 0.03, "max_dd_pct": -22.20,
+            "months_pos_pct": 37.0, "trades_per_year": 81,
+            "note": "the live lane is only barely different from zero; the forward paper "
+                    "record is the real evidence",
+        },
+        "live_since": "2026-11-01",
+    }
+
+
+def _finish_bookkeeping(cfg: dict, log: Logger, rot_panel) -> None:
+    """One journal line and one shadow step per scheduled run. Never places an order."""
+    facts = getattr(log, "run_facts", {}) or {}
+    try:
+        state = load_state(STATE_PATH)
+    except StateError:
+        state = {}
+    positions = state.get("positions") or {}
+
+    if facts.get("kill_switch"):
+        reason = f"halted: {facts.get('halted_reason')}"
+    else:
+        bits = []
+        if facts.get("entered"):
+            bits.append("opened " + ", ".join(facts["entered"]))
+        if facts.get("exited"):
+            bits.append("closed " + ", ".join(facts["exited"]))
+        if facts.get("capped"):
+            bits.append(f"{facts['capped']} order(s) refused by the exposure cap")
+        if not bits:
+            bits.append("holding, no new signal" if positions else "flat, no entry signal")
+        reason = "; ".join(bits)
+
+    rec = journal.build(
+        run_id=log.run_id, at=_now().isoformat(timespec="seconds"), system="paper",
+        bar=facts.get("bar"), bars=int(facts.get("bars") or 0),
+        regime={"rot": facts.get("rot_regime") or "warming",
+                "trend": facts.get("trend_regime") or "warming"},
+        positions=positions, equity=float(facts.get("equity") or 0.0),
+        peak_equity=facts.get("peak_equity"),
+        kill_switch=bool(facts.get("kill_switch")), reason=reason)
+    if journal.append(PAPER_DIR / "journal.jsonl", rec):
+        log(f"JOURNAL {rec['bar'] or 'no-bar'} equity=${rec['equity']:,.2f} "
+            f"kill_switch={rec['kill_switch']} reason={rec['reason']}")
+    else:
+        log(f"JOURNAL: bar {rec['bar'] or 'no-bar'} already recorded -- not appended again")
+
+    shadow.write_champions(PAPER_DIR / CHAMPIONS_PATH, _champion_record(cfg))
+    if rot_panel is not None:
+        try:
+            shadow.update(rot_panel, Path("state/shadow_challengers.json"),
+                          PAPER_DIR / "challengers_equity.csv", _now().date().isoformat(),
+                          rotation_weights, _record_daily, log=log)
+        except Exception as exc:
+            # A shadow lane must never take the live lane down with it.
+            log(f"SHADOW failed: {type(exc).__name__}: {exc}")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Alpaca crypto paper-trading bot")
     ap.add_argument("--config", default="config.json")
@@ -1875,9 +1990,10 @@ def main(argv: list[str] | None = None) -> int:
     log(f"systems={systems}")
     try:
         rc = 0
+        rot_panel = None
         if "rotation" in systems:
             try:
-                rotation_cycle(cfg, log, dry_run=args.dry_run)
+                rot_panel = rotation_cycle(cfg, log, dry_run=args.dry_run)
             except Exception as exc:
                 # A research lane must never take the live lane down with it.
                 log(f"ROTATION cycle FAILED: {type(exc).__name__}: {exc}")
@@ -1888,6 +2004,7 @@ def main(argv: list[str] | None = None) -> int:
             rc = max(rc, 1)
         if not args.dry_run:
             write_summary(log)
+            _finish_bookkeeping(cfg, log, rot_panel)
         return rc
     except StateError as exc:
         # Fail closed: no orders, a reason the owner can read, red in GitHub.

@@ -1,0 +1,69 @@
+{
+  "challengers": {
+    "rot_daily_k5_l30": {
+      "measured": {
+        "cagr_pct": 16.54,
+        "months_pos_pct": 39.1,
+        "note": "out of sample 2023-01..2026-11; negative at 100 bps round trip",
+        "sharpe": 0.56
+      },
+      "params": {
+        "cost_bps": 25.0,
+        "initial_equity": 10000.0,
+        "look": 30,
+        "rebal": 1,
+        "regime": true,
+        "top_k": 5,
+        "trend_n": 200,
+        "vol_target": 0.2
+      },
+      "shadow_since": null
+    },
+    "rot_weekly": {
+      "measured": {
+        "cagr_pct": 7.53,
+        "months_pos_pct": 39.1,
+        "note": "out of sample 2023-01..2026-11; 5.52% at 100 bps round trip",
+        "sharpe": 0.5
+      },
+      "params": {
+        "cost_bps": 25.0,
+        "initial_equity": 10000.0,
+        "look": 30,
+        "rebal": 7,
+        "regime": true,
+        "top_k": 10,
+        "trend_n": 200,
+        "vol_target": 0.2
+      },
+      "shadow_since": null
+    }
+  },
+  "champion": {
+    "config": "config.json: strategy=trend_ema, fast=12 slow=26 trend_n=200 atr_n=14 stop_atr=2.5, symbols=BTC/USD,ETH/USD, 1Day bars, risk 1%/trade, max 2 positions, 25% cap, 3% daily loss limit",
+    "live_since": "2026-11-01",
+    "measured": {
+      "cagr_pct": -0.55,
+      "max_dd_pct": -22.2,
+      "months_pos_pct": 37.0,
+      "note": "the live lane is only barely different from zero; the forward paper record is the real evidence",
+      "sharpe": 0.03,
+      "trades_per_year": 81,
+      "window": "out of sample on 1Day bars (research/results/report_income.md)"
+    },
+    "name": "trend_ema_live",
+    "system": "trend"
+  },
+  "promotion_rule": {
+    "automatic_promotion": false,
+    "automatic_revert": false,
+    "beat_by_sharpe": 0.25,
+    "condition": "a challenger may replace the champion only after at least 180 days of shadow records and 20 rebalances, during which its forward Sharpe exceeds the champion's forward Sharpe measured over the same window by at least 0.25 with the same cost assumption",
+    "minimum_closed_trades": 20,
+    "minimum_shadow_days": 180,
+    "note": "the bot writes measurements only; changing the champion is a config.json edit made by the owner after reading them",
+    "revert_rule": "if a promoted challenger's forward drawdown exceeds 12% from its own peak, or its forward Sharpe over any 90-day window falls below zero, it reverts to the previous champion at the next scheduled run after the owner confirms",
+    "who_decides": "the owner, explicitly -- never the bot, and never a scheduled run"
+  },
+  "schema": 1
+}
