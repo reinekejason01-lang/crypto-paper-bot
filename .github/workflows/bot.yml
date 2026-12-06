@@ -1,0 +1,54 @@
+name: crypto-paper-bot
+
+# Every 10 minutes, deliberately NOT on the hour/ten-past (GitHub's cron queue is
+# most congested there). Public repos get unlimited free Actions minutes.
+on:
+  schedule:
+    - cron: "7,17,27,37,47,57 * * * *"
+  workflow_dispatch: {}   # lets Jason click "Run workflow" any time
+
+# Never two cycles at once: a second run waits for the first to finish.
+concurrency:
+  group: crypto-bot
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  trade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run one bot cycle
+        env:
+          ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
+          ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
+        run: python bot.py
+
+      # Save state, logs AND both paper equity curves. state/ is what stops the
+      # next run repeating an order; paper/ is what Jason reads on his phone.
+      - name: Save state, logs and paper curves
+        if: always()
+        run: |
+          mkdir -p state logs paper
+          git config user.name "crypto-paper-bot"
+          git config user.email "crypto-paper-bot@users.noreply.github.com"
+          git add state logs paper
+          if git diff --cached --quiet; then
+            echo "no state change"
+            exit 0
+          fi
+          git commit -m "state: $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3 4; do
+            git pull --rebase --autostash && git push && break || sleep 8
+          done
