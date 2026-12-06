@@ -1,0 +1,86 @@
+[
+  {
+    "pair": "LUNAUSDT",
+    "label": "Terra LUNA",
+    "bars": 498,
+    "first": "2021-01-01",
+    "last": "2022-05-13",
+    "months_stale": 2,
+    "ath": 116.42,
+    "final": 5e-05,
+    "collapse_pct": 100.0,
+    "dead": true
+  },
+  {
+    "pair": "FTTUSDT",
+    "label": "FTX token",
+    "bars": 2186,
+    "first": "2020-01-01",
+    "last": "2026-10-31",
+    "months_stale": 2,
+    "ath": 79.57,
+    "final": 0.24,
+    "collapse_pct": 99.6984,
+    "dead": true
+  },
+  {
+    "pair": "SRMUSDT",
+    "label": "Serum",
+    "bars": 697,
+    "first": "2021-01-01",
+    "last": "2022-11-28",
+    "months_stale": 49,
+    "ath": 12.485,
+    "final": 0.24442,
+    "collapse_pct": 98.0423,
+    "dead": true
+  },
+  {
+    "pair": "MITHUSDT",
+    "label": "Mithril",
+    "bars": 1087,
+    "first": "2020-01-01",
+    "last": "2022-12-22",
+    "months_stale": 48,
+    "ath": 0.16899,
+    "final": 0.00345,
+    "collapse_pct": 97.9585,
+    "dead": true
+  },
+  {
+    "pair": "COCOSUSDT",
+    "label": "Cocos-BCX",
+    "bars": 1242,
+    "first": "2020-01-01",
+    "last": "2023-05-29",
+    "months_stale": 43,
+    "ath": 5.3554,
+    "final": 1.7546,
+    "collapse_pct": 67.2368,
+    "dead": false
+  },
+  {
+    "pair": "PERLUSDT",
+    "label": "Perlin",
+    "bars": 1437,
+    "first": "2020-01-01",
+    "last": "2023-12-07",
+    "months_stale": 36,
+    "ath": 0.23165,
+    "final": 0.0046,
+    "collapse_pct": 98.0142,
+    "dead": true
+  },
+  {
+    "pair": "ERDUSDT",
+    "label": "Elrond(old)",
+    "bars": 244,
+    "first": "2020-01-01",
+    "last": "2020-08-31",
+    "months_stale": 76,
+    "ath": 0.027801,
+    "final": 0.01971,
+    "collapse_pct": 29.1033,
+    "dead": false
+  }
+]
