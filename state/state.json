@@ -1,0 +1,14 @@
+{
+  "closed_trades": [],
+  "day": "2026-12-06",
+  "day_start_equity": 100000.0,
+  "errors": [],
+  "halted_reason": null,
+  "kill_switch_tripped": false,
+  "last_bar": {},
+  "last_run_id": null,
+  "pending": {},
+  "positions": {},
+  "updated_at": "2026-12-06T12:28:21+00:00",
+  "version": 1
+}
