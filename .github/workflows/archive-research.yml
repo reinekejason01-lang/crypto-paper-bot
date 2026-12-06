@@ -1,0 +1,132 @@
+name: Archive research files
+
+# One-shot helper: reassembles research files that were committed in parts
+# (the write channel used to push them caps a single payload well below the
+# size of research/daily_scan.py), verifies every file's sha256, fixes one
+# malformed Markdown separator row, commits the result and deletes itself.
+#
+# It is safe to re-run: a file whose sha256 already matches is left alone, and
+# the separator fix only matches a row that still has 12 cells under a
+# 13-column header.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/archive-research.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: archive-research
+
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Reassemble parts and verify sha256
+        run: |
+          python3 - <<'PY'
+          import base64, gzip, hashlib, json, pathlib, sys
+          root = pathlib.Path(".")
+          man = json.loads((root / "research/_archive/manifest.json").read_text())
+          for f in man["files"]:
+              raw = b"".join((root / p).read_bytes() for p in f["parts"])
+              payload = base64.b64decode(b"".join(raw.split()))
+              data = gzip.decompress(payload) if f.get("gzip") else payload
+              h = hashlib.sha256(data).hexdigest()
+              if h != f["sha256"]:
+                  sys.exit(f"MISMATCH {f['path']}: got {h}, expected {f['sha256']}")
+              out = root / f["path"]
+              out.parent.mkdir(parents=True, exist_ok=True)
+              out.write_bytes(data)
+              print(f"reassembled {f['path']} ({len(data)} bytes, sha256 {h})")
+          PY
+
+      - name: Fix the malformed table separator
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path("research/results/report_daily_scan.md")
+          if not p.exists():
+              print("report not present, nothing to fix")
+              raise SystemExit(0)
+          lines = p.read_text().split("\n")
+          fixed = 0
+          for i, line in enumerate(lines):
+              if not line.startswith("|---") or not line.endswith("---|"):
+                  continue
+              if i == 0:
+                  continue
+              cells = line.count("|") - 1
+              header = lines[i - 1]
+              hcells = header.count("|") - 1
+              if header.startswith("|") and cells == 12 and hcells == 13:
+                  lines[i] = "|" + "---|" * 13
+                  fixed += 1
+                  print(f"line {i + 1}: 12 cells -> 13")
+          if fixed:
+              p.write_text("\n".join(lines))
+          print(f"separator rows fixed: {fixed}")
+          PY
+
+      - name: Verify every Markdown table is rectangular
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          bad = 0
+          tables = 0
+          for p in pathlib.Path("research/results").glob("*.md"):
+              block = []
+              for line in p.read_text().split("\n") + [""]:
+                  if line.startswith("|"):
+                      block.append(line)
+                      continue
+                  if len(block) >= 2:
+                      tables += 1
+                      widths = {b.count("|") - 1 for b in block}
+                      if len(widths) != 1:
+                          bad += 1
+                          print(f"{p.name}: table with widths {sorted(widths)}")
+                  block = []
+          print(f"{tables} tables checked, {bad} mismatched")
+          # Informational only: older reports are not touched by this run.
+          PY
+
+      - name: Commit and self-delete
+        run: |
+          set -euo pipefail
+          git config user.name "research archive"
+          git config user.email "research-archive@users.noreply.github.com"
+          git rm -r -q research/_archive
+          git rm -q .github/workflows/archive-research.yml
+          git add -A
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+            exit 0
+          fi
+          git commit -m "Archive the breadth-study scripts and fix one report table row
+
+          research/daily_scan.py and research/fetch_daily_breadth.py arrived in
+          parts because the write channel caps a payload below their size; both
+          are reassembled here with a sha256 check, so the analysis is
+          reproducible from the repository alone.
+
+          The separator row under 'Selected configuration per family' in
+          research/results/report_daily_scan.md had 12 cells against a 13-column
+          header; it is corrected and nothing else in the file is touched."
+          git push origin HEAD:main
+
+      - name: Confirm the result
+        run: |
+          python3 - <<'PY'
+          import hashlib, pathlib
+          for name in ("research/daily_scan.py", "research/fetch_daily_breadth.py"):
+              p = pathlib.Path(name)
+              print(name, p.stat().st_size, hashlib.sha256(p.read_bytes()).hexdigest())
+          PY
