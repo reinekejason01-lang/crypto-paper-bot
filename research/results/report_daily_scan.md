@@ -94,7 +94,7 @@ Cost stress is shown as OOS CAGR at each round-trip level; Sharpe is at 50 bps. 
 | `rev_k3_l5_daily` | xsec_reversal | `{"look": 5, "rebal": 1, "reverse": true, "top_k": 3}` | 23.49% | -48.05% | -58.24% | -66.44% | -0.86 | 1984 | 64.5% | 3.91 | fail |
 | `rot_daily_k5_l30` | rotation_daily | `{"look": 30, "rebal": 1, "regime": true, "top_k": 5}` | 90.57% | 16.54% | 7.83% | -0.27% | 0.56 | 1829 | 32.9% | 6.18 | fail |
 | `rot_3day_k5_l30` | rotation_daily | `{"look": 30, "rebal": 3, "regime": true, "top_k": 5}` | 82.90% | -10.64% | -14.68% | -18.58% | 0.14 | 781 | 15.5% | 6.84 | fail |
-| `rot_daily_k10_l30` | rotation_daily | `{"look": 30, "rebal": 10, "regime": true, "top_k": 10}` | 41.82% | -6.39% | -12.14% | -17.54% | 0.17 | 2505 | 42.0% | 8.52 | fail |
+| `rot_daily_k10_l30` | rotation_daily | `{"look": 30, "rebal": 1, "regime": true, "top_k": 10}` | 41.82% | -6.39% | -12.14% | -17.54% | 0.17 | 2505 | 42.0% | 8.52 | fail |
 | `rot_daily_k3_l30` | rotation_daily | `{"look": 30, "rebal": 1, "regime": true, "top_k": 3}` | 80.40% | -7.30% | -14.63% | -21.38% | 0.15 | 1313 | 27.9% | 6.87 | fail |
 | `rot_weekly_k10_ref` | rotation_weekly_ref | `{"look": 30, "rebal": 7, "regime": true, "top_k": 10, "vol_target": 0.2}` | 36.64% | 7.53% | 6.52% | 5.52% | 0.50 | 737 | 9.0% | 9.07 | fail |
 | `brk_n20_x10_m5` | breakout | `{"entry_n": 20, "exit_n": 10, "max_pos": 5}` | 4.28% | 0.02% | -0.87% | -1.75% | 0.10 | 205 | 11.0% | 2.17 | fail |
