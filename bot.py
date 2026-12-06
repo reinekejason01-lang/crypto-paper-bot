@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import sys
 import time
 from dataclasses import dataclass, field, asdict
@@ -69,6 +70,111 @@ class ConfigError(SystemExit):
     """Fatal, user-readable configuration problem."""
 
 
+class StateError(RuntimeError):
+    """The state file is unreadable, corrupt or from an unknown schema version.
+
+    Raised instead of guessing. Trading on an unknown book is how an account
+    ends up doubled up, so the caller must place no orders and exit non-zero.
+    """
+
+
+class HttpError(RuntimeError):
+    """A request that could not be completed: transport failure or retryable status."""
+
+    def __init__(self, msg: str, status: int | None = None):
+        super().__init__(msg)
+        self.status = status
+
+
+HTTP_TIMEOUT = 30
+HTTP_ATTEMPTS = 3
+RETRY_STATUSES = {429, 500, 502, 503, 504}
+
+
+def request_with_retries(method: str, url: str, *, timeout: int = HTTP_TIMEOUT,
+                         attempts: int = HTTP_ATTEMPTS, backoff: float = 0.5,
+                         session: requests.Session | None = None,
+                         **kwargs) -> requests.Response:
+    """The single place where timeouts and retries live.
+
+    Retries ONLY on 429/5xx and on transport timeouts/connection failures, with
+    exponential backoff and jitter. A 4xx that is our own fault (bad key, bad
+    symbol, malformed order) is returned at once: retrying it just burns the
+    run and hides the real error.
+
+    Returns the last response, including a 5xx once the retries are spent, so
+    every caller keeps its existing status handling and error type.
+    """
+    last: requests.Response | Exception | None = None
+    for attempt in range(max(1, attempts)):
+        try:
+            do = session.request if session is not None else requests.request
+            r = do(method, url, timeout=timeout, **kwargs)
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            last = exc
+        except requests.RequestException as exc:
+            raise HttpError(f"{method} {url} failed: {type(exc).__name__}: {exc}") from exc
+        else:
+            if r.status_code not in RETRY_STATUSES:
+                return r
+            last = r
+        if attempt < attempts - 1:
+            time.sleep(backoff * (2 ** attempt) * (1.0 + random.random() * 0.5))
+    if isinstance(last, requests.Response):
+        return last
+    raise HttpError(f"{method} {url} failed after {attempts} attempts: {last}")
+
+
+def _validate_config(cfg: dict) -> None:
+    """Fail loudly at startup on a config the bot cannot trade safely.
+
+    Does not touch `cfg` -- a valid config must behave exactly as before.
+    """
+    allowed = {"rotation"} | set(STRATEGIES)
+    systems = cfg.get("systems", [cfg["strategy"]])
+    if not isinstance(systems, list) or not systems:
+        raise ConfigError("systems must be a non-empty list, e.g. [\"trend_ema\", \"rotation\"]")
+    unknown = [str(s) for s in systems if str(s) not in allowed]
+    if unknown:
+        raise ConfigError(
+            f"Unknown system(s) {unknown}; known systems are {sorted(allowed)}. "
+            "Nothing was traded."
+        )
+
+    def num(name: str, lo: float, hi: float) -> float:
+        try:
+            val = float(cfg[name])
+        except (KeyError, TypeError, ValueError):
+            raise ConfigError(f"{name} must be a number, got {cfg.get(name)!r}")
+        if not (lo < val <= hi):
+            raise ConfigError(f"{name} must be greater than {lo} and at most {hi}, got {val}")
+        return val
+
+    num("risk_per_trade_pct", 0.0, 100.0)
+    num("max_position_pct", 0.0, 100.0)
+    num("daily_loss_limit_pct", 0.0, 100.0)
+    num("max_bar_age_hours", 0.0, 24.0 * 30)
+    try:
+        if int(cfg["max_open_positions"]) < 1:
+            raise ConfigError("max_open_positions must be at least 1")
+        if int(cfg["lookback_bars"]) < 260:
+            raise ConfigError("lookback_bars must be at least 260 (the long filter needs it)")
+    except (KeyError, TypeError, ValueError) as exc:
+        if isinstance(exc, ConfigError):
+            raise
+        raise ConfigError(f"max_open_positions and lookback_bars must be whole numbers: {exc}")
+
+    params = cfg.get("params")
+    if not isinstance(params, dict):
+        raise ConfigError("params must be a JSON object, e.g. {\"fast\": 12, \"slow\": 26}")
+    required = {"trend_ema": ("fast", "slow", "trend_n"),
+                "donchian_vol": ("entry_n", "exit_n")}.get(cfg["strategy"], ())
+    missing = [k for k in required if k not in params]
+    if missing:
+        raise ConfigError(f"strategy {cfg['strategy']!r} needs params {list(required)}; "
+                          f"missing {missing}. Nothing was traded.")
+
+
 def load_config(path: str | Path = "config.json", require_keys: bool = True) -> dict:
     cfg = dict(DEFAULTS)
     p = Path(path)
@@ -100,6 +206,7 @@ def load_config(path: str | Path = "config.json", require_keys: bool = True) -> 
         raise ConfigError(f"Unknown strategy {cfg['strategy']!r}")
     if not cfg["symbols"]:
         raise ConfigError("No symbols configured")
+    _validate_config(cfg)
     return cfg
 
 
@@ -467,12 +574,9 @@ def _iso(dt: datetime) -> str:
 
 def _coinbase_chunk(product: str, granularity: int, start: datetime, end: datetime) -> pd.DataFrame:
     params = {"granularity": granularity, "start": _iso(start), "end": _iso(end)}
-    r = requests.get(f"{COINBASE}/products/{product}/candles", params=params,
-                     headers={"User-Agent": "paper-crypto-bot/1.0"}, timeout=30)
-    if r.status_code == 429:
-        time.sleep(2.0)
-        r = requests.get(f"{COINBASE}/products/{product}/candles", params=params,
-                         headers={"User-Agent": "paper-crypto-bot/1.0"}, timeout=30)
+    r = request_with_retries("GET", f"{COINBASE}/products/{product}/candles",
+                             params=params, timeout=30,
+                             headers={"User-Agent": "paper-crypto-bot/1.0"})
     r.raise_for_status()
     rows = r.json()
     if not rows:
@@ -553,9 +657,9 @@ def fetch_alpaca_crypto_bars(api_key: str, api_secret: str, symbol: str,
         if token:
             params["page_token"] = token
         try:
-            r = requests.get(f"{data_url}/v1beta3/crypto/us/bars", params=params,
-                             headers=headers, timeout=30)
-        except requests.RequestException as exc:
+            r = request_with_retries("GET", f"{data_url}/v1beta3/crypto/us/bars",
+                                     params=params, headers=headers, timeout=30)
+        except (HttpError, requests.RequestException) as exc:
             raise DataError(f"Alpaca bars request failed for {symbol}: {exc}") from exc
         status = r.status_code
         if r.status_code >= 400:
@@ -643,8 +747,8 @@ def fetch_alpaca_latest_price(api_key: str, api_secret: str, symbol: str,
     headers = {"APCA-API-KEY-ID": api_key, "APCA-API-SECRET-KEY": api_secret,
                "accept": "application/json"}
     try:
-        r = requests.get(f"{data_url}/v1beta3/crypto/us/latest/trades",
-                         params={"symbols": symbol}, headers=headers, timeout=20)
+        r = request_with_retries("GET", f"{data_url}/v1beta3/crypto/us/latest/trades",
+                                 params={"symbols": symbol}, headers=headers, timeout=20)
         r.raise_for_status()
         trade = ((r.json().get("trades") or {}).get(symbol) or {})
         price = trade.get("p")
@@ -692,6 +796,15 @@ class AlpacaError(RuntimeError):
 class AlpacaClient:
     def __init__(self, key: str, secret: str, base_url: str, timeout: int = 30):
         self.base_url, self.timeout = base_url.rstrip("/"), timeout
+        # Second lock on real money: even if a config mistakenly points at the
+        # live host, nothing is sent without an explicit ALLOW_LIVE=true.
+        if (self.base_url == BASE_URLS["live"]
+                and os.environ.get("ALLOW_LIVE", "").strip().lower() not in TRUTHY):
+            raise AlpacaError(
+                "Refusing to talk to the LIVE Alpaca endpoint: set BOT_MODE=live AND "
+                "ALLOW_LIVE=true only when you deliberately mean real money. "
+                "Nothing was traded."
+            )
         self.session = requests.Session()
         self.session.headers.update({
             "APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret,
@@ -699,22 +812,19 @@ class AlpacaClient:
         })
 
     def _request(self, method: str, path: str, **kwargs):
-        url, last_err = f"{self.base_url}{path}", None
-        for attempt in range(3):
-            try:
-                r = self.session.request(method, url, timeout=self.timeout, **kwargs)
-            except requests.RequestException as exc:
-                last_err = exc
-                time.sleep(1.5 * (attempt + 1))
-                continue
-            if r.status_code in (429, 500, 502, 503, 504):
-                last_err = AlpacaError(f"{method} {path} -> {r.status_code}: {r.text[:200]}")
-                time.sleep(1.5 * (attempt + 1))
-                continue
-            if r.status_code >= 400:
-                raise AlpacaError(f"{method} {path} -> {r.status_code}: {r.text[:400]}")
+        url = f"{self.base_url}{path}"
+        try:
+            r = request_with_retries(method, url, timeout=self.timeout, attempts=3,
+                                     session=self.session, **kwargs)
+        except HttpError as exc:
+            raise AlpacaError(f"{method} {path} failed after retries: {exc}") from exc
+        if r.status_code >= 400:
+            raise AlpacaError(f"{method} {path} -> {r.status_code}: {r.text[:400]}")
+        try:
             return r.json() if r.text else {}
-        raise AlpacaError(f"{method} {path} failed after retries: {last_err}")
+        except ValueError as exc:
+            raise AlpacaError(f"{method} {path} -> HTTP {r.status_code} non-JSON body: "
+                              f"{r.text[:200]!r}") from exc
 
     def account(self) -> dict:
         return self._request("GET", "/v2/account")
@@ -999,26 +1109,56 @@ def _empty_state() -> dict:
             "positions": {}, "last_bar": {}, "pending": {}, "closed_trades": [], "errors": []}
 
 
+def _atomic_write_text(path: Path, text: str) -> None:
+    """Write to a temp file, fsync, then replace. A kill mid-write leaves the
+    old file intact rather than a half-written one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(text)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
+
+
 def load_state(path: str | Path) -> dict:
+    """Load the book. A corrupt file is a STOP, never an empty starting point."""
     p = Path(path)
     if not p.exists():
         return _empty_state()
     try:
         data = json.loads(p.read_text())
-    except (ValueError, OSError):
-        return _empty_state()
+    except (ValueError, OSError) as exc:
+        raise StateError(
+            f"state file {p} is unreadable or corrupt ({type(exc).__name__}: {exc}). "
+            "Refusing to trade from an unknown book. Restore the backup with "
+            "'python bot.py --restore-state' (see docs/RUNBOOK.md)."
+        ) from exc
+    if not isinstance(data, dict):
+        raise StateError(f"state file {p} is not a JSON object -- refusing to trade")
+    version = data.get("version", STATE_VERSION)
+    if not isinstance(version, int) or version > STATE_VERSION:
+        raise StateError(
+            f"state file {p} has schema version {version!r}; this bot understands "
+            f"{STATE_VERSION}. Refusing to trade."
+        )
     base = _empty_state()
-    base.update(data if isinstance(data, dict) else {})
+    base.update(data)
     return base
 
 
-def save_state(path: str | Path, state: dict) -> None:
+def save_state(path: str | Path, state: dict, keep_backup: bool = True) -> None:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     state["updated_at"] = _now().isoformat(timespec="seconds")
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state, indent=2, sort_keys=True, default=str))
-    os.replace(tmp, p)
+    payload = json.dumps(state, indent=2, sort_keys=True, default=str)
+    # Keep the PREVIOUS good file as the backup, then swap the new one in.
+    if keep_backup and p.exists():
+        try:
+            _atomic_write_text(p.with_name(p.stem + ".backup.json"), p.read_text())
+        except OSError:
+            pass
+    _atomic_write_text(p, payload)
 
 
 class Lock:
@@ -1062,14 +1202,65 @@ LOG_PATH = Path("logs/bot.log")
 MAX_LOG_LINES = 4000
 
 
+def restore_state(path: str | Path = STATE_PATH, backup: str | Path | None = None) -> str:
+    """Put the last known-good book back. Refuses a backup that is not valid JSON."""
+    p = Path(path)
+    b = Path(backup) if backup else p.with_name(p.stem + ".backup.json")
+    if not b.exists():
+        raise StateError(f"no state backup at {b} -- nothing to restore from")
+    try:
+        data = json.loads(b.read_text())
+    except (ValueError, OSError) as exc:
+        raise StateError(f"state backup {b} is unreadable ({exc}) -- refusing to restore it") from exc
+    if not isinstance(data, dict):
+        raise StateError(f"state backup {b} is not a JSON object -- refusing to restore it")
+    _atomic_write_text(p, json.dumps(data, indent=2, sort_keys=True, default=str))
+    return (f"STATE RESTORED: {p} now holds the book from {b} "
+            f"(saved {data.get('updated_at') or 'unknown time'}, "
+            f"{len(data.get('positions') or {})} positions).")
+
+
+def exposure_numbers(equity: float, positions: dict, prices: dict) -> tuple[float, float]:
+    """(exposure %, worst-case loss %) for the RISK line.
+
+    Worst case = every position gaps straight to its stop at once. A position
+    with no stop is treated as a full loss of its notional.
+    """
+    if equity <= 0:
+        return 0.0, 0.0
+    exposure = worst = 0.0
+    for sym, book in (positions or {}).items():
+        qty = float(book.get("qty") or 0.0)
+        px = float(prices.get(sym) or book.get("entry_price") or 0.0)
+        notional = abs(qty * px)
+        exposure += notional
+        stop = float(book.get("stop") or 0.0)
+        worst += abs(qty) * max(px - stop, 0.0) if stop else notional
+    return 100.0 * exposure / equity, 100.0 * worst / equity
+
+
 class Logger:
     def __init__(self, run_id: str):
         self.run_id, self.lines = run_id, []
+        self.secrets: list[str] = []
+        # Subsystems that failed this run; the summary line prints them and the
+        # process exits non-zero so GitHub shows red.
+        self.failures: list[str] = []
         # Filled by cycle() so write_summary can tell a fault from a quiet market.
         self.trend_status = {"errors": [], "bars": {}, "fallback": False, "positions": 0}
 
+    def register_secrets(self, values) -> None:
+        """Remember the live credentials so no log line can ever contain them."""
+        self.secrets = [str(v) for v in values if v and len(str(v)) >= 6]
+
+    def scrub(self, msg: str) -> str:
+        for s in self.secrets:
+            if s in msg:
+                msg = msg.replace(s, "***REDACTED***")
+        return msg
+
     def __call__(self, msg: str) -> None:
-        line = f"{_now():%Y-%m-%dT%H:%M:%SZ} [{self.run_id}] {msg}"
+        line = f"{_now():%Y-%m-%dT%H:%M:%SZ} [{self.run_id}] {self.scrub(str(msg))}"
         print(line, flush=True)
         self.lines.append(line)
 
@@ -1110,14 +1301,20 @@ def cycle(cfg: dict, log: Logger, dry_run: bool = False) -> int:
     state_file = Path("state/dryrun_state.json") if dry_run else STATE_PATH
     state = load_state(state_file)
     tf, p = cfg["timeframe"], cfg["params"]
+    rc, seen_prices = 0, {}
 
     # ---- account, kill switch ------------------------------------------------
     if dry_run:
         equity, actual = 100_000.0, {}
         log("DRY RUN: no Alpaca calls, $100,000 notional equity, no orders")
     else:
-        equity = float(client.account()["equity"])
-        actual = {norm(x["symbol"]): x for x in client.positions()}
+        try:
+            equity = float(client.account()["equity"])
+            actual = {norm(x["symbol"]): x for x in client.positions()}
+        except AlpacaError as exc:
+            log(f"ACCOUNT ERROR: {exc} -- no orders placed this cycle")
+            log.failures.append("alpaca:account")
+            return 1
         log(f"mode={cfg['mode']} equity=${equity:,.2f} open_positions={len(actual)}")
 
     today = _now().date().isoformat()
@@ -1186,11 +1383,13 @@ def cycle(cfg: dict, log: Logger, dry_run: bool = False) -> int:
             log(f"DATA ERROR {sym}: {exc} -- skipping this symbol this cycle")
             log.trend_status["errors"].append(brief)
             state.setdefault("errors", []).append(f"{today} {sym}: {exc}")
+            rc = 1
             continue
 
         if len(bars) < 260:
             log(f"DATA {sym}: only {len(bars)} closed bars, need 260 -- skipping")
             log.trend_status["errors"].append(f"{sym} only {len(bars)} bars")
+            rc = 1
             continue
         log.trend_status["bars"][sym] = len(bars)
         if source != "alpaca" and not dry_run:
@@ -1206,6 +1405,7 @@ def cycle(cfg: dict, log: Logger, dry_run: bool = False) -> int:
             price = fetch_alpaca_latest_price(cfg["api_key"], cfg["api_secret"], sym)
         live_price = price if price else close
 
+        seen_prices[sym] = live_price
         log(f"{sym}: last closed {tf} bar {last_ts:%Y-%m-%d %H:%MZ} close={close:,.2f} "
             f"live={live_price:,.2f} atr={atr_val:,.2f} want_long={want} bar_age={bar_age:.1f}h")
 
@@ -1216,6 +1416,8 @@ def cycle(cfg: dict, log: Logger, dry_run: bool = False) -> int:
 
         if bar_age > float(cfg["max_bar_age_hours"]):
             log(f"  {sym}: data stale ({bar_age:.1f}h) -- no action")
+            log.trend_status["errors"].append(f"{sym} stale {bar_age:.0f}h")
+            rc = 1
             continue
 
         # ---- exits (always allowed, kill switch included) --------------------
@@ -1319,13 +1521,17 @@ def cycle(cfg: dict, log: Logger, dry_run: bool = False) -> int:
     state["errors"] = state.get("errors", [])[-50:]
     save_state(state_file, state)
     log.trend_status["positions"] = len(state["positions"])
+    exposure, worst_case = exposure_numbers(equity, state["positions"], seen_prices)
+    log(f"RISK equity=${equity:,.2f} ({'SIMULATED paper' if dry_run else cfg['mode']}) "
+        f"open_positions={len(state['positions'])}/{cfg['max_open_positions']} "
+        f"exposure={exposure:.1f}% of equity worst_case_loss={worst_case:.1f}% of equity")
     if not dry_run:
         _record_daily(PAPER_DIR / "trend_equity.csv", today,
                       {"date": today, "equity": round(float(equity), 2),
                        "positions": len(state["positions"]),
                        "kill_switch": int(bool(state.get("kill_switch_tripped")))})
     log("cycle complete")
-    return 0
+    return rc
 
 # --------------------------------------------------------------------------- #
 # PARALLEL PAPER SYSTEM: volatility-targeted, regime-filtered rotation
@@ -1375,7 +1581,7 @@ def _record_daily(path: Path, day: str, row: dict) -> None:
         body[-1] = values
     else:
         body.append(values)
-    path.write_text(",".join(header) + "\n" + "\n".join(body) + "\n")
+    _atomic_write_text(path, ",".join(header) + "\n" + "\n".join(body) + "\n")
 
 
 def _load_curve(path: Path) -> pd.Series:
@@ -1511,6 +1717,7 @@ def rotation_cycle(cfg: dict, log: Logger, dry_run: bool = False) -> None:
             log(f"ROTATION data error {sym}: {str(exc)[:70]}")
     if len(closes) < 3:
         log("ROTATION: too little data this cycle -- skipped")
+        log.failures.append("rotation:data")
         return
     panel = pd.DataFrame(closes).sort_index()
     px = panel.iloc[-1]
@@ -1570,7 +1777,7 @@ def rotation_cycle(cfg: dict, log: Logger, dry_run: bool = False) -> None:
     equity = st["cash"] + sum(v["qty"] * float(px[s]) for s, v in st["positions"].items()
                               if s in px.index and pd.notna(px[s]))
     S.parent.mkdir(parents=True, exist_ok=True)
-    S.write_text(json.dumps(st, indent=2, sort_keys=True, default=str))
+    _atomic_write_text(S, json.dumps(st, indent=2, sort_keys=True, default=str))
     _record_daily(out_dir / "rotation_equity.csv", today,
                   {"date": today, "equity": round(equity, 2), "cash": round(st["cash"], 2),
                    "positions": len(st["positions"]),
@@ -1612,12 +1819,15 @@ def write_summary(log: Logger) -> None:
             line += " flat"
         return line + note
 
-    line = f"{_now():%Y-%m-%d} | {fmt('ROT', rot)} | {fmt_trend(trd)} | paper"
+    fails = list(dict.fromkeys(getattr(log, "failures", []) or []))
+    suffix = f" | ERROR {','.join(fails[:3])}" if fails else ""
+    line = f"{_now():%Y-%m-%d} | {fmt('ROT', rot)} | {fmt_trend(trd)} | paper{suffix}"
     PAPER_DIR.mkdir(parents=True, exist_ok=True)
-    (PAPER_DIR / "summary.txt").write_text(line + "\n")
+    _atomic_write_text(PAPER_DIR / "summary.txt", line + "\n")
     for name, s in (("rotation", rot), ("trend", trd)):
         if s and s.get("mtd") is not None:
-            (PAPER_DIR / f"{name}_stats.json").write_text(json.dumps(s, indent=2, default=str))
+            _atomic_write_text(PAPER_DIR / f"{name}_stats.json",
+                               json.dumps(s, indent=2, default=str))
     log(f"SUMMARY {line}")
 
 
@@ -1625,16 +1835,28 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Alpaca crypto paper-trading bot")
     ap.add_argument("--config", default="config.json")
     ap.add_argument("--dry-run", action="store_true", help="public data, no keys, no orders")
+    ap.add_argument("--restore-state", action="store_true",
+                    help="put the last known-good state backup back, then exit")
     args = ap.parse_args(argv)
 
     run_id = _now().strftime("%Y%m%dT%H%M%SZ")
     log = Logger(run_id)
+    if args.restore_state:
+        try:
+            log(restore_state(STATE_PATH))
+        except StateError as exc:
+            log(f"STATE ERROR: {exc}")
+            log.flush()
+            return 3
+        log.flush()
+        return 0
     try:
         cfg = load_config(args.config, require_keys=not args.dry_run)
     except SystemExit as exc:
         log(str(exc))
         log.flush()
         return 2
+    log.register_secrets([cfg.get("api_key"), cfg.get("api_secret")])
 
     log(f"strategy={cfg['strategy']} params={json.dumps(cfg['params'], sort_keys=True)}")
     log(f"config={json.dumps(redact(cfg), sort_keys=True)}")
@@ -1659,11 +1881,24 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as exc:
                 # A research lane must never take the live lane down with it.
                 log(f"ROTATION cycle FAILED: {type(exc).__name__}: {exc}")
+                log.failures.append("rotation:crash")
         if any(s != "rotation" for s in systems):
             rc = cycle(cfg, log, dry_run=args.dry_run)
+        if log.failures:
+            rc = max(rc, 1)
         if not args.dry_run:
             write_summary(log)
         return rc
+    except StateError as exc:
+        # Fail closed: no orders, a reason the owner can read, red in GitHub.
+        log(f"STATE ERROR: {exc} -- no orders placed")
+        log.failures.append("state:unreadable")
+        if not args.dry_run:
+            try:
+                write_summary(log)          # the phone line must name the fault too
+            except Exception:
+                pass
+        return 3
     finally:
         lock.release()
         log.flush()
