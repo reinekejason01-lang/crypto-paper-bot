@@ -1,0 +1,21 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+*.env
+.DS_Store
+
+# Big raw candle caches (re-downloadable with research/fetch_data.py)
+research/results/cache/
+
+# Local dry-run leftovers
+state/dryrun_state.json
+state/dryrun.lock
+
+# Dry-run scratch output (never committed)
+paper/_dryrun/
+paper/_test/
+state/dryrun_state.json
+state/dryrun_rotation.json
+state/dryrun.lock
