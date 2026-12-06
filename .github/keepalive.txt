@@ -1,0 +1,1 @@
+2026-12-06 15:51 SAST: resync commit so GitHub re-registers the every-10-minute schedule.
