@@ -1,8 +1,5 @@
 name: f
-on:
-  push:
-    paths:
-      - ".fix/*.yml"
+on: push
 permissions:
   contents: write
 jobs:
@@ -12,11 +9,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          set -e
           f=research/results/report_daily_scan.md
-          sed -i 's/^|---|---|---|---|---|---|---|---|---|---|---|---|$/|&--|/' $f
+          sed -i '39s/|$/|-|/' $f
           sed -i 's/"rebal": 10, "regime": true, "top_k": 10}/"rebal": 1, "regime": true, "top_k": 10}/' $f
-          git config user.name b; git config user.email b@b
+          git config user.name b
+          git config user.email b@example.com
           git rm -q .fix/fix-report.yml
           git add -A
           git commit -m "Correct two cells in the archived daily-scan report"
