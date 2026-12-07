@@ -21,7 +21,7 @@
   "core": {
     "enabled": true,
     "ticker": "URTH",
-    "monthly_usd": 250.0,
+    "monthly_usd": 57.47,
     "cost_bps": 5.0,
     "max_price_age_days": 7
   },
