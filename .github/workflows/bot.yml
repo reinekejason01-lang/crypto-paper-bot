@@ -1,11 +1,12 @@
 name: crypto-paper-bot
 
-# Every 10 minutes, deliberately NOT on the hour/ten-past (GitHub's cron queue is
-# most congested there). Public repos get unlimited free Actions minutes.
+# DISABLED as a schedule on 2026-12-07: Nitro CRT is the only lane that trades
+# now, and it needs its own intraday job (see nitro_crt.yml). The file stays so
+# the crypto cycle can be switched back on by restoring one cron line.
 on:
-  schedule:
-    - cron: "7,17,27,37,47,57 * * * *"
   workflow_dispatch: {}   # lets Jason click "Run workflow" any time
+  # schedule:
+  #   - cron: "7,17,27,37,47,57 * * * *"
 
 # Never two cycles at once: a second run waits for the first to finish.
 concurrency:
@@ -29,13 +30,15 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      # Every crypto lane is off in config.json, so this logs the skips and
+      # places nothing. Kept for hand runs.
       - name: Run one bot cycle
         env:
           ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
           ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
         run: python bot.py
 
-      # Save state, logs AND both paper equity curves. state/ is what stops the
+      # Save state, logs AND the paper equity curves. state/ is what stops the
       # next run repeating an order; paper/ is what Jason reads on his phone.
       - name: Save state, logs and paper curves
         if: always()

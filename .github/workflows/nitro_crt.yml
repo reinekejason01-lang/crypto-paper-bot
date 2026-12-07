@@ -1,0 +1,58 @@
+name: nitro-crt
+
+# One job per session. The cron starts the job ~10 minutes before the New York
+# open and the job then runs its own loop until the 13:00 ET cutoff -- a 1-minute
+# entry cannot be served by cron alone, because scheduled workflows are
+# best-effort and routinely 5-20 minutes late.
+#
+# Two crons cover US daylight saving: 13:20 UTC is 09:20 ET in summer, 14:20 UTC
+# is 09:20 ET in winter. Whichever fires at the wrong hour stands down in code
+# (its own guard), so the lane never trades a session it did not see open.
+on:
+  schedule:
+    - cron: "20 13 * * 1-5"
+    - cron: "20 14 * * 1-5"
+  workflow_dispatch: {}      # lets Jason start a session by hand
+
+# Never two sessions at once.
+concurrency:
+  group: nitro-crt
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  session:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240          # the loop ends by 13:02 ET, well inside the cap
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # No broker key: the lane keeps its own paper book. Every decision, skip
+      # and refusal is logged; state/ and paper/ carry the record forward.
+      - name: Run the session loop
+        run: python nitro_crt_lane.py
+
+      - name: Save state, logs and the paper record
+        if: always()
+        run: |
+          mkdir -p state logs paper
+          git config user.name "crypto-paper-bot"
+          git config user.email "crypto-paper-bot@users.noreply.github.com"
+          git add state logs paper
+          if git diff --cached --quiet; then
+            echo "no state change"
+            exit 0
+          fi
+          git commit -m "nitro: $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3 4; do
+            git pull --rebase --autostash && git push && break || sleep 8
+          done
