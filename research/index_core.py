@@ -142,6 +142,10 @@ def dca(close: pd.Series, amount: float = 1000.0, cost_bps: float = COST_BPS) ->
         "years": round(years, 2),
         "worst_gap_to_contributions_pct": round(float(under.min()) * 100, 1),
         "worst_gap_date": str(under.idxmin().date()) if len(under) else None,
+        # The same hole in money, not just percent, so a small monthly amount can
+        # be shown as the rand figure the owner would actually see on the day.
+        "worst_gap_contributions": round(float(contrib.loc[under.idxmin()]), 2) if len(under) else None,
+        "worst_gap_value": round(float(value.loc[under.idxmin()]), 2) if len(under) else None,
     }
 
 
