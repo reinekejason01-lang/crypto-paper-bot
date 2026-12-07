@@ -20,6 +20,7 @@ secret. Sizing and the guard rail live in execution.Engine and the lane.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
@@ -118,11 +119,27 @@ class Pivot:
 _PIVOT_CACHE: dict = {}
 
 
+def _content_key(df: pd.DataFrame, k: int) -> str:
+    """A key that depends on the bars, not on the object's address.
+
+    Keying a cache on `id(df)` is a correctness bug: CPython reuses addresses,
+    so a new frame can inherit a dead frame's pivots. This hashes the actual
+    high/low columns, so the same bars always hit and different bars never do.
+    """
+    digest = hashlib.blake2b(digest_size=16)
+    digest.update(np.ascontiguousarray(df[["high", "low"]].to_numpy(float)).tobytes())
+    digest.update(np.ascontiguousarray(df.index.values.astype("int64")).tobytes())
+    digest.update(str(int(k)).encode())
+    return digest.hexdigest()
+
+
 def pivots(h1: pd.DataFrame, k: int = 2) -> list[Pivot]:
     """Swing points, confirmed only after k bars on each side have closed."""
-    key = (id(h1), len(h1), int(k))
+    key = _content_key(h1, k)
     if key in _PIVOT_CACHE:
         return _PIVOT_CACHE[key]
+    if len(_PIVOT_CACHE) > 64:      # a session's polls must not grow this forever
+        _PIVOT_CACHE.clear()
     out: list[Pivot] = []
     if len(h1) < 2 * k + 1:
         return out
