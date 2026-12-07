@@ -1,0 +1,351 @@
+{
+ "note": "frozen output of the shipped CRT planner; any change here means a rule moved",
+ "cfg": {
+  "no_bias_policy": "SKIP",
+  "min_stop_pct": 0.05,
+  "setup_timeframes": [
+   15,
+   30,
+   60
+  ],
+  "entry_style": "DIRECT",
+  "max_trades_per_day": 2,
+  "chop": {
+   "bars": 20,
+   "flip_bars": 30,
+   "wick_ratio": 1.01,
+   "body_ratio": 0.0
+  },
+  "session": {
+   "start": "09:30",
+   "entry_cutoff": "12:00",
+   "flat": "13:00"
+  }
+ },
+ "cases": [
+  {
+   "seed": 0,
+   "bias": {
+    "state": "BEAR",
+    "why": "swept 1h high and rejected down"
+   },
+   "trades": [],
+   "skips": [
+    [
+     "session",
+     "candle 3 falls outside the entry window",
+     15,
+     "short"
+    ],
+    [
+     "session",
+     "candle 3 falls outside the entry window",
+     30,
+     "long"
+    ],
+    [
+     "no setup",
+     "no valid three-candle CRT on 15m/30m/1h",
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "seed": 1,
+   "bias": {
+    "state": "BULL",
+    "why": "swept 1h low and rejected up"
+   },
+   "trades": [],
+   "skips": [
+    [
+     "wrong direction",
+     "bias BULL against a short",
+     15,
+     "short"
+    ],
+    [
+     "wrong direction",
+     "bias BULL against a short",
+     15,
+     "short"
+    ]
+   ]
+  },
+  {
+   "seed": 2,
+   "bias": {
+    "state": "BULL",
+    "why": "swept 1h low and rejected up"
+   },
+   "trades": [
+    {
+     "setup": "long-30-2026-11-04T11:00:00-05:00",
+     "side": "long",
+     "tf": 30,
+     "c3": "2026-11-04 11:00:00-05:00",
+     "entry_at": "2026-11-04 11:01:00-05:00",
+     "entry": 100.61429801306048,
+     "stop": 100.32485187635503,
+     "target": 101.04846721811866,
+     "risk": 0.2894461367054551,
+     "exit_at": "2026-11-04 11:11:00-05:00",
+     "exit": 101.04846721811866,
+     "why": "target",
+     "r": 1.5
+    }
+   ],
+   "skips": [
+    [
+     "no entry",
+     "candle 3 closed without a break of candle 2",
+     15,
+     "long"
+    ]
+   ]
+  },
+  {
+   "seed": 3,
+   "bias": {
+    "state": "BEAR",
+    "why": "swept 1h high and rejected down"
+   },
+   "trades": [],
+   "skips": [
+    [
+     "session",
+     "candle 3 falls outside the entry window",
+     15,
+     "short"
+    ],
+    [
+     "wrong direction",
+     "bias BEAR against a long",
+     30,
+     "long"
+    ],
+    [
+     "no entry",
+     "candle 3 closed without a break of candle 2",
+     15,
+     "short"
+    ]
+   ]
+  },
+  {
+   "seed": 4,
+   "bias": {
+    "state": "BULL",
+    "why": "swept 1h low and rejected up"
+   },
+   "trades": [],
+   "skips": [
+    [
+     "session",
+     "candle 3 falls outside the entry window",
+     15,
+     "long"
+    ],
+    [
+     "no setup",
+     "no valid three-candle CRT on 15m/30m/1h",
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "seed": 5,
+   "bias": {
+    "state": "NONE",
+    "why": ""
+   },
+   "trades": [],
+   "skips": [
+    [
+     "calendar",
+     "weekend",
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "seed": 6,
+   "bias": {
+    "state": "NONE",
+    "why": ""
+   },
+   "trades": [],
+   "skips": [
+    [
+     "calendar",
+     "weekend",
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "seed": 7,
+   "bias": {
+    "state": "BEAR",
+    "why": "swept 1h high and rejected down"
+   },
+   "trades": [
+    {
+     "setup": "short-15-2026-11-09T11:00:00-05:00",
+     "side": "short",
+     "tf": 15,
+     "c3": "2026-11-09 11:00:00-05:00",
+     "entry_at": "2026-11-09 11:02:00-05:00",
+     "entry": 105.602630521818,
+     "stop": 106.60131008191502,
+     "target": 104.10461118167247,
+     "risk": 0.9986795600970216,
+     "exit_at": "2026-11-09 12:05:00-05:00",
+     "exit": 104.10461118167247,
+     "why": "target",
+     "r": 1.5
+    },
+    {
+     "setup": "short-30-2026-11-09T11:30:00-05:00",
+     "side": "short",
+     "tf": 30,
+     "c3": "2026-11-09 11:30:00-05:00",
+     "entry_at": "2026-11-09 11:31:00-05:00",
+     "entry": 105.32706466922053,
+     "stop": 106.14203366091924,
+     "target": 104.10461118167247,
+     "risk": 0.8149689916987105,
+     "exit_at": "2026-11-09 12:05:00-05:00",
+     "exit": 104.10461118167247,
+     "why": "target",
+     "r": 1.5
+    }
+   ],
+   "skips": [
+    [
+     "session",
+     "candle 3 falls outside the entry window",
+     60,
+     "short"
+    ]
+   ]
+  },
+  {
+   "seed": 8,
+   "bias": {
+    "state": "BEAR",
+    "why": "swept 1h high and rejected down"
+   },
+   "trades": [
+    {
+     "setup": "short-15-2026-11-10T10:45:00-05:00",
+     "side": "short",
+     "tf": 15,
+     "c3": "2026-11-10 10:45:00-05:00",
+     "entry_at": "2026-11-10 10:52:00-05:00",
+     "entry": 94.36387882129458,
+     "stop": 94.49337438079566,
+     "target": 94.16963548204295,
+     "risk": 0.12949555950108524,
+     "exit_at": "2026-11-10 10:58:00-05:00",
+     "exit": 94.16963548204295,
+     "why": "target",
+     "r": 1.5
+    }
+   ],
+   "skips": []
+  },
+  {
+   "seed": 9,
+   "bias": {
+    "state": "BULL",
+    "why": "swept 1h low and rejected up"
+   },
+   "trades": [],
+   "skips": [
+    [
+     "no setup",
+     "no valid three-candle CRT on 15m/30m/1h",
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "seed": 10,
+   "bias": {
+    "state": "BULL",
+    "why": "swept 1h low and rejected up"
+   },
+   "trades": [
+    {
+     "setup": "long-30-2026-11-12T10:30:00-05:00",
+     "side": "long",
+     "tf": 30,
+     "c3": "2026-11-12 10:30:00-05:00",
+     "entry_at": "2026-11-12 10:34:00-05:00",
+     "entry": 93.02656715924365,
+     "stop": 90.67867368340713,
+     "target": 96.54840737299845,
+     "risk": 2.3478934758365333,
+     "exit_at": "2026-11-12 11:36:00-05:00",
+     "exit": 90.67867368340713,
+     "why": "stop",
+     "r": -0.9999999999999979
+    }
+   ],
+   "skips": [
+    [
+     "wrong direction",
+     "bias BULL against a short",
+     15,
+     "short"
+    ],
+    [
+     "no entry",
+     "candle 3 closed without a break of candle 2",
+     60,
+     "long"
+    ]
+   ]
+  },
+  {
+   "seed": 11,
+   "bias": {
+    "state": "BULL",
+    "why": "swept 1h low and rejected up"
+   },
+   "trades": [],
+   "skips": [
+    [
+     "session",
+     "candle 3 falls outside the entry window",
+     15,
+     "long"
+    ],
+    [
+     "session",
+     "candle 3 falls outside the entry window",
+     15,
+     "short"
+    ],
+    [
+     "session",
+     "candle 3 falls outside the entry window",
+     30,
+     "long"
+    ],
+    [
+     "no setup",
+     "no valid three-candle CRT on 15m/30m/1h",
+     null,
+     null
+    ]
+   ]
+  }
+ ]
+}
