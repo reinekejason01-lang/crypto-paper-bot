@@ -595,3 +595,345 @@ def apply_strategy(name: str, df: pd.DataFrame, params: dict) -> pd.DataFrame:
     if name in RULES:
         return RULES[name](df, params or {})
     raise ValueError(f"unknown strategy {name!r}")
+
+
+# --------------------------------------------------------------------------- #
+# DATA
+# --------------------------------------------------------------------------- #
+
+ALPACA_TF_SECONDS = {"1Min": 60, "5Min": 300, "15Min": 900, "1Hour": 3600, "4Hour": 14400, "1Day": 86400}
+SOURCE_TF = {"4Hour": "1Hour", "1Day": "1Day", "1Hour": "1Hour"}
+RESAMPLE = {"4Hour": "4h", "1Day": "1D", "1Hour": "1h"}
+BARS_PER_BUCKET = {"4Hour": 4, "1Day": 24, "1Hour": 1}
+BARS = ["open", "high", "low", "close", "volume"]
+
+
+def _iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _coinbase_chunk(product: str, granularity: int, start: datetime, end: datetime) -> pd.DataFrame:
+    params = {"granularity": granularity, "start": _iso(start), "end": _iso(end)}
+    r = request_with_retries("GET", f"{COINBASE}/products/{product}/candles",
+                             params=params, timeout=30,
+                             headers={"User-Agent": "paper-crypto-bot/1.0"})
+    r.raise_for_status()
+    rows = r.json()
+    if not rows:
+        return pd.DataFrame(columns=BARS)
+    df = pd.DataFrame(rows, columns=["time", "low", "high", "open", "close", "volume"])
+    df["time"] = pd.to_datetime(df["time"], unit="s", utc=True)
+    return df.set_index("time").sort_index()[BARS]
+
+
+def fetch_coinbase_history(symbol: str, start: datetime, end: datetime,
+                           granularity: int = 3600, pause: float = 0.05) -> pd.DataFrame:
+    """Paginated OHLCV from Coinbase (free, no key). Used by the backtest."""
+    product = symbol.replace("/", "-").upper()
+    frames: list[pd.DataFrame] = []
+    cursor, guard = end, 0
+    while cursor > start and guard < 2000:
+        guard += 1
+        chunk_start = max(start, cursor - timedelta(seconds=granularity * 299))
+        chunk = _coinbase_chunk(product, granularity, chunk_start, cursor)
+        if chunk.empty:
+            cursor = chunk_start - timedelta(seconds=granularity)
+            if cursor <= start:
+                break
+            time.sleep(pause)
+            continue
+        frames.append(chunk)
+        oldest = chunk.index.min().to_pydatetime()
+        # `oldest >= cursor` means the API gave us no new history (it can return a
+        # single boundary candle); without this the loop spins to its guard.
+        if oldest <= start or oldest >= cursor:
+            break
+        cursor = oldest
+        time.sleep(pause)
+    if not frames:
+        raise RuntimeError(f"No Coinbase candles for {product}")
+    df = pd.concat(frames)
+    return df[~df.index.duplicated(keep="last")].sort_index()
+
+
+class DataError(RuntimeError):
+    """A market-data request failed. Carries the HTTP status so summary.txt can
+    show a fault instead of a shrug."""
+
+    def __init__(self, msg: str, status: int | None = None):
+        super().__init__(msg)
+        self.status = status
+
+
+def fetch_alpaca_crypto_bars(api_key: str, api_secret: str, symbol: str,
+                             timeframe: str = "1Day",
+                             start: datetime | None = None,
+                             end: datetime | None = None,
+                             limit: int = 1000, pages: int = 5,
+                             data_url: str = DATA_URL,
+                             log: Logger | None = None) -> pd.DataFrame:
+    """OHLCV from Alpaca's crypto bars endpoint.
+
+    `start` MUST be sent. Alpaca documents its default as "the beginning of the
+    current day", so a 1Day request without `start` asks for today only -- whose
+    single bar is still forming and gets dropped, leaving zero bars. That was
+    the live-run bug: valid keys, HTTP 200, nothing to compute on.
+
+    `limit` caps the page, and per Alpaca's docs it counts data points across
+    all requested symbols, not per symbol, so the caller requests one symbol and
+    follows `next_page_token` until it runs out.
+    """
+    headers = {"APCA-API-KEY-ID": api_key, "APCA-API-SECRET-KEY": api_secret,
+               "accept": "application/json"}
+    start = start or (_now() - timedelta(days=400))
+    end = end or _now()
+    rows: list[dict] = []
+    token, status, page = None, None, 0
+    while page < max(1, pages):
+        page += 1
+        params = {"symbols": symbol, "timeframe": timeframe,
+                  "start": _iso(start), "end": _iso(end),
+                  "limit": limit, "sort": "asc"}
+        if token:
+            params["page_token"] = token
+        try:
+            r = request_with_retries("GET", f"{data_url}/v1beta3/crypto/us/bars",
+                                     params=params, headers=headers, timeout=30)
+        except (HttpError, requests.RequestException) as exc:
+            raise DataError(f"Alpaca bars request failed for {symbol}: {exc}") from exc
+        status = r.status_code
+        if r.status_code >= 400:
+            detail = (f"HTTP {r.status_code} {r.request.url} "
+                      f"body={' '.join(r.text.split())[:200]!r}")
+            if log:
+                log(f"ALPACA BARS {symbol} {timeframe}: {detail}")
+            raise DataError(f"Alpaca bars {detail}", r.status_code)
+        try:
+            payload = r.json()
+        except ValueError:
+            if log:
+                log(f"ALPACA BARS {symbol} {timeframe}: HTTP {r.status_code} "
+                    f"non-JSON body={r.text[:200]!r}")
+            raise DataError(f"Alpaca bars HTTP {r.status_code} returned non-JSON "
+                            f"body={r.text[:120]!r}", r.status_code)
+        chunk = (payload.get("bars") or {}).get(symbol) or []
+        rows.extend(chunk)
+        token = payload.get("next_page_token")
+        if log:
+            log(f"ALPACA BARS {symbol} {timeframe}: page {page} HTTP {r.status_code} "
+                f"got {len(chunk)} (total {len(rows)}) start={params['start']} "
+                f"end={params['end']} limit={limit} next_page={'yes' if token else 'no'}")
+        if not token or not chunk:
+            break
+    if not rows:
+        raise DataError(f"Alpaca returned 0 bars for {symbol} {timeframe} "
+                        f"start={_iso(start)} end={_iso(end)} (HTTP {status})", status)
+    df = pd.DataFrame(rows)
+    df["t"] = pd.to_datetime(df["t"], utc=True)
+    df = df.rename(columns={"o": "open", "h": "high", "l": "low", "c": "close", "v": "volume"})
+    return df.drop_duplicates(subset="t", keep="last").set_index("t").sort_index()[BARS]
+
+
+def fetch_trend_bars(cfg: dict, log: Logger, symbol: str, timeframe: str,
+                     lookback: int) -> tuple[pd.DataFrame, str]:
+    """Closed bars for the trend lane: Alpaca first, Coinbase as a loud fallback.
+
+    The trend lane must never be silently blind. Every failure to reach 260
+    usable bars is logged with the request and the HTTP status, the fallback
+    announces itself, and the summary carries the fault.
+    """
+    src = SOURCE_TF[timeframe]
+    need = max(int(lookback), 260)
+    src_bars = need * BARS_PER_BUCKET[timeframe] if src != timeframe else need
+    span = timedelta(seconds=ALPACA_TF_SECONDS[src] * (src_bars + BARS_PER_BUCKET[timeframe] * 2))
+    start, end = _now() - span, _now()
+
+    problem = None
+    try:
+        raw = fetch_alpaca_crypto_bars(cfg["api_key"], cfg["api_secret"], symbol,
+                                       timeframe=src, start=start, end=end,
+                                       limit=min(10000, src_bars + 200), pages=5, log=log)
+        raw = drop_forming_bar(raw, src)
+        bars = resample_ohlcv(raw, timeframe) if src != timeframe else raw
+        if len(bars) >= 260:
+            return bars, "alpaca"
+        problem = f"Alpaca gave only {len(bars)} closed {timeframe} bars (need 260)"
+    except DataError as exc:
+        problem = str(exc)
+    except Exception as exc:
+        problem = f"Alpaca bars {type(exc).__name__}: {exc}"
+
+    log(f"DATA FALLBACK {symbol}: {problem} -- trying Coinbase candles instead")
+    gran = 86400 if timeframe == "1Day" else 3600
+    cb_span = timedelta(seconds=gran * (src_bars + 120))
+    try:
+        raw = fetch_coinbase_history(symbol, _now() - cb_span, _now(),
+                                     granularity=gran, pause=0.05)
+        raw = raw.iloc[:-1]                      # drop the still-forming candle
+        # Only 4Hour is built FROM hourly candles; 1Day and 1Hour are used as-is.
+        bars = resample_ohlcv(raw, timeframe) if timeframe == "4Hour" else raw
+    except Exception as exc:
+        raise DataError(f"{problem}; Coinbase fallback also failed: {exc}") from exc
+    if len(bars) < 260:
+        raise DataError(f"{problem}; Coinbase fallback gave only {len(bars)} {timeframe} bars")
+    log(f"DATA FALLBACK OK {symbol}: {len(bars)} closed {timeframe} bars from Coinbase, "
+        f"Alpaca gave nothing usable ({problem})")
+    return bars, "coinbase"
+
+
+def fetch_alpaca_latest_price(api_key: str, api_secret: str, symbol: str,
+                              data_url: str = DATA_URL) -> float | None:
+    """Last traded price. Stops must be checked against this, not yesterday's close."""
+    headers = {"APCA-API-KEY-ID": api_key, "APCA-API-SECRET-KEY": api_secret,
+               "accept": "application/json"}
+    try:
+        r = request_with_retries("GET", f"{data_url}/v1beta3/crypto/us/latest/trades",
+                                 params={"symbols": symbol}, headers=headers, timeout=20)
+        r.raise_for_status()
+        trade = ((r.json().get("trades") or {}).get(symbol) or {})
+        price = trade.get("p")
+        return float(price) if price is not None else None
+    except Exception:
+        return None
+
+
+def drop_forming_bar(df: pd.DataFrame, timeframe: str) -> pd.DataFrame:
+    """Drop the last bar if its period has not closed yet (anti-lookahead)."""
+    if df.empty:
+        return df
+    if df.index[-1].to_pydatetime() + timedelta(seconds=ALPACA_TF_SECONDS[timeframe]) > datetime.now(timezone.utc):
+        return df.iloc[:-1]
+    return df
+
+
+def resample_ohlcv(df: pd.DataFrame, timeframe: str) -> pd.DataFrame:
+    """Build higher-timeframe bars from 1h bars. Only complete buckets survive."""
+    if df.empty:
+        return df
+    rule, expected = RESAMPLE[timeframe], BARS_PER_BUCKET[timeframe]
+    g = df.resample(rule, label="left", closed="left")
+    out = g.agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+    out = out[(g["close"].count() == expected) & out["close"].notna()]
+    if len(out) and out.index[-1].to_pydatetime() + timedelta(seconds=ALPACA_TF_SECONDS[timeframe]) > datetime.now(timezone.utc):
+        out = out.iloc[:-1]
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# ALPACA CLIENT
+# --------------------------------------------------------------------------- #
+
+
+def norm(symbol: str) -> str:
+    """'BTC/USD' -> 'BTCUSD' (how Alpaca reports positions)."""
+    return symbol.replace("/", "").upper()
+
+
+class AlpacaError(RuntimeError):
+    pass
+
+
+class AlpacaClient:
+    def __init__(self, key: str, secret: str, base_url: str, timeout: int = 30):
+        self.base_url, self.timeout = base_url.rstrip("/"), timeout
+        # Second lock on real money: even if a config mistakenly points at the
+        # live host, nothing is sent without an explicit ALLOW_LIVE=true.
+        if (self.base_url == BASE_URLS["live"]
+                and os.environ.get("ALLOW_LIVE", "").strip().lower() not in TRUTHY):
+            raise AlpacaError(
+                "Refusing to talk to the LIVE Alpaca endpoint: set BOT_MODE=live AND "
+                "ALLOW_LIVE=true only when you deliberately mean real money. "
+                "Nothing was traded."
+            )
+        self.session = requests.Session()
+        self.session.headers.update({
+            "APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret,
+            "accept": "application/json", "content-type": "application/json",
+        })
+
+    def _request(self, method: str, path: str, **kwargs):
+        url = f"{self.base_url}{path}"
+        try:
+            r = request_with_retries(method, url, timeout=self.timeout, attempts=3,
+                                     session=self.session, **kwargs)
+        except HttpError as exc:
+            raise AlpacaError(f"{method} {path} failed after retries: {exc}") from exc
+        if r.status_code >= 400:
+            raise AlpacaError(f"{method} {path} -> {r.status_code}: {r.text[:400]}")
+        try:
+            return r.json() if r.text else {}
+        except ValueError as exc:
+            raise AlpacaError(f"{method} {path} -> HTTP {r.status_code} non-JSON body: "
+                              f"{r.text[:200]!r}") from exc
+
+    def account(self) -> dict:
+        return self._request("GET", "/v2/account")
+
+    def positions(self) -> list[dict]:
+        pos = self._request("GET", "/v2/positions") or []
+        return pos if isinstance(pos, list) else []
+
+    def submit_order(self, symbol: str, qty: float, side: str,
+                     order_type: str = "market", time_in_force: str = "gtc") -> dict:
+        body = {"symbol": symbol, "qty": f"{qty:.9f}".rstrip("0").rstrip("."), "side": side,
+                "type": order_type, "time_in_force": time_in_force}
+        return self._request("POST", "/v2/orders", json=body)
+
+    def get_order(self, order_id: str) -> dict:
+        return self._request("GET", f"/v2/orders/{order_id}")
+
+    def close_position(self, symbol: str) -> dict:
+        return self._request("DELETE", f"/v2/positions/{quote(symbol, safe='')}")
+
+
+# --------------------------------------------------------------------------- #
+# BACKTEST
+# --------------------------------------------------------------------------- #
+
+BARS_PER_YEAR = {"4Hour": 6 * 365, "1Hour": 24 * 365, "1Day": 365}
+
+
+@dataclass
+class Costs:
+    fee_bps: float = 20.0        # per side, deliberately above Alpaca's taker fee
+    slip_bps: float = 5.0        # per side
+    initial_equity: float = 100_000.0
+    risk_pct: float = 1.0
+    max_position_pct: float = 25.0
+    max_positions: int = 2
+    min_notional: float = 25.0
+    bars_per_year: int = 365
+
+
+@dataclass
+class BacktestResult:
+    strategy: str
+    params: dict
+    start: str
+    end: str
+    cagr: float = 0.0
+    total_return: float = 0.0
+    sharpe: float = 0.0
+    max_drawdown: float = 0.0
+    win_rate: float = 0.0
+    trades: int = 0
+    avg_trade_hours: float = 0.0
+    avg_trade_pct: float = 0.0
+    exposure: float = 0.0
+    final_equity: float = 0.0
+    buy_hold_cagr: dict = field(default_factory=dict)
+    equity_curve: pd.Series | None = None
+    trade_log: list = field(default_factory=list)
+
+    def summary(self) -> dict:
+        d = asdict(self)
+        d.pop("equity_curve", None)
+        d.pop("trade_log", None)
+        return d
+
+
+def _cost(notional: float, c: Costs) -> float:
+    """Commission only. Slippage is NOT charged here -- it is applied to the
+    fill price (open*(1+slip) on entry, px*(1-slip) on exit), so charging it
+    again would double-count it. Per-side total = fee_bps + slip_bps."""
+    return notional * c.fee_bps / 10_000.0
