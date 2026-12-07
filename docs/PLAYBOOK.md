@@ -73,7 +73,8 @@ That is the only sizing rule that matters.
 Three measured reasons and one life reason.
 
 1. **It loses after costs.** On 1-hour bars, all six strategies tested lost money
-   out of sample, three of them *even with zero fees*. On 4-hour bars there was a
+   out of sample — and all six lost money *even with zero fees*, so the failure is
+   the signal, not just the fee. On 4-hour bars there was a
    real edge before costs (+9.44%/yr) that needed costs under 24 bps per side to
    survive; the venue charges 25. Source: `research/results/report_income.md`.
 2. **Trading more often multiplied the fee, not the edge.** The highest-frequency
