@@ -10,12 +10,28 @@ and that is not something you should do from this runbook.
 
 ---
 
-## 1. The one summary line
+## 1. The two lines
 
-Open `paper/summary.txt`. It is one line, and it looks like this:
+**First, the plan.** Open `paper/core.txt`. It is one line:
 
 ```
-2026-12-06 | ROT +1.24% MTD DD -8.5% 62% months+ | TREND +0.80% MTD DD -9.9% 33% months+ | paper
+2026-12-07 | CORE 1x $250 in -0.1% | URTH 1.260 units | paper | next buy next month
+```
+
+- **CORE** — the monthly index buy. `1x` = one monthly purchase recorded,
+  `$250 in` = total paid in, `-0.1%` = paper gain at the last recorded price,
+  `1.260 units` = what the paper ledger owns.
+- **next buy next month** — everything is on track. **BUY DUE** means the month
+  has turned and no buy is recorded yet: run the core job (below) and place the
+  real one at your broker.
+- **paper** — simulated. The bot has never placed a real order for this lane and
+  cannot; `core_lane.py` has no broker client.
+
+**Second, the research.** Open `paper/summary.txt`. It is the two paper trading
+lanes, which get **no money this year**:
+
+```
+2026-12-07 | ROT +1.24% MTD DD -8.5% 62% months+ | TREND +0.80% MTD DD -9.9% 33% months+ | paper
 ```
 
 - **ROT** — the rotation paper lane (20 coins, weekly rebalance).
@@ -40,27 +56,33 @@ direction. In the GitHub app:
 
 1. Open the repo → **Actions** tab.
 2. Tap the red run.
-3. Tap the step called **Run one bot cycle**.
+3. Tap the step called **Run one bot cycle** (or **Run the core lane** for the
+   `core-index-lane` workflow).
 4. Read the last 15 lines and find one of these words:
 
 | You see | What it means | What to do |
 |---|---|---|
 | `ACCOUNT ERROR` | Alpaca did not answer, so no orders were sent. | Wait for the next run. If it stays red for 2 hours, check Alpaca's status page. |
 | `DATA ERROR` or `TREND DATA ERROR` | The price feed failed or went quiet. | §5. |
+| `CORE DATA ERROR` or `CORE: ... old` | The free price feed failed, or the last close is stale, so the plan lane refused to buy. | Nothing was bought. Run it again later the same day; if it is still red, buy that month's amount yourself at your broker. |
 | `STATE ERROR` | The bot's memory file is damaged. | §4. Do not just delete it. |
+| `CORE ledger unreadable` | The plan lane's paper ledger is damaged. | Do not edit it. Copy `state/core_ledger.json` somewhere, then ask for help. |
 | `Missing Alpaca credentials` | The two repo secrets vanished or were renamed. | Settings → Secrets and variables → Actions → re-add the two Alpaca secret names. Never paste a secret into a file or a chat. |
 | `Unknown system(s)` or `risk_per_trade_pct` | `config.json` has a typo or an unsafe number. | Fix `config.json` on the GitHub website; the message names the exact field. |
 
 Nothing is lost by a red run: the state step still commits, so the next run
-starts from the same book.
+starts from the same book. A missed monthly buy is the one thing that matters —
+it is still owed, and the line will say `BUY DUE` until it is recorded.
 
 ## 3. Stop the bot in one step
 
-GitHub app → repo → **Actions** → **crypto-paper-bot** → the `···` menu →
-**Disable workflow**.
+GitHub app → repo → **Actions** → **crypto-paper-bot** (or **core-index-lane**)
+→ the `···` menu → **Disable workflow**.
 
 That is it. No new runs start. Nothing is sold, nothing is deleted, and the
 paper curve stays as it is. To start again, the same menu → **Enable workflow**.
+
+Stopping the bot never sells the index. The plan lane has no sell path at all.
 
 ## 4. Restore the memory file (state) from its backup
 
@@ -147,6 +169,7 @@ that is the limit working, not a bug. It resets by itself at midnight UTC.
 | `already processed` | It has already acted on this candle; it will not double up. |
 | `RECONCILE` | It compared its memory with Alpaca and corrected a mismatch. |
 | `DATA FALLBACK` | Alpaca's feed failed, so it used Coinbase instead. The summary says so too. |
+| `CORE BUY` | The plan lane recorded this month's paper index buy. No order was sent. |
 
 ## 9. If you are unsure
 
