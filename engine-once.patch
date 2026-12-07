@@ -1,0 +1,37 @@
+diff --git a/execution.py b/execution.py
+index 63bcfb2..3ccb77f 100644
+--- a/execution.py
++++ b/execution.py
+@@ -52,6 +52,9 @@ ENGINE_DEFAULTS = {
+     "cooldown_days": 2,
+     "max_cost_pct_of_risk": 25.0,
+     "assumed_edge_bps": 90.0,
++    #: Off everywhere except a lane the owner explicitly asked to measure. It
++    #: skips ONLY the "edge is below cost" refusal; every other guard applies.
++    "measurement_mode": False,
+     "strategies": {name: False for name in RULE_NAMES},
+     "costs": {"fee_bps": 25.0, "slip_bps": 5.0, "spread_bps": 4.0},
+ }
+@@ -248,10 +251,18 @@ class Engine:
+         edge = (float(self.conf["assumed_edge_bps"]) if expected_edge_bps is None
+                 else float(expected_edge_bps))
+         if edge < self.costs.round_trip_bps:
+-            return self._refuse(
+-                market, f"expected edge {edge:.0f} bps is below the "
+-                        f"{self.costs.round_trip_bps:.0f} bps round-trip cost -- the trade "
+-                        "cannot pay for itself")
++            if not self.conf.get("measurement_mode"):
++                return self._refuse(
++                    market, f"expected edge {edge:.0f} bps is below the "
++                            f"{self.costs.round_trip_bps:.0f} bps round-trip cost -- the trade "
++                            "cannot pay for itself")
++            # Measurement mode is an explicit owner instruction, not a run-time
++            # escape hatch: the cost is still charged to the P&L, and the daily
++            # line labels the lane so nobody can read it as an edge claim.
++            if self.log is not None:
++                self.log(f"MEASUREMENT MODE {market}: edge {edge:.0f} bps below the "
++                         f"{self.costs.round_trip_bps:.0f} bps cost -- booked anyway, "
++                         "cost charged")
+ 
+         round_trip = self.costs.round_trip_cost(notional)
+         risk_budget = max(equity * self.effective_risk_pct / 100.0, 0.0)

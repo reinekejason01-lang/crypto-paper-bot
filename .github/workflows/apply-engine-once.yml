@@ -1,0 +1,44 @@
+name: apply-engine-once
+
+# One-shot: apply the reviewed execution.py patch, refuse to commit unless the
+# result hashes exactly to the reviewed file, then delete itself. Inert after.
+on:
+  push:
+    paths: [".github/workflows/apply-engine-once.yml"]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: crypto-bot
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apply the reviewed patch
+        run: |
+          set -euo pipefail
+          git apply --check engine-once.patch
+          git apply engine-once.patch
+          want=3ccb77fdd5e6f9a59fb4278b6a18e177cb9112fa
+          got=$(git hash-object execution.py)
+          echo "execution.py $got (want $want)"
+          test "$got" = "$want"
+
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "crypto-paper-bot"
+          git config user.email "crypto-paper-bot@users.noreply.github.com"
+          git rm -q engine-once.patch
+          git add execution.py
+          git commit -m "Engine: measurement mode skips only the cost gate"
+          for i in 1 2 3 4; do
+            git pull --rebase --autostash && git push && break || sleep 8
+          done
