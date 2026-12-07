@@ -54,3 +54,4 @@ Pure arithmetic on R1,000 a month (R12,000 a year). A percentage fee costs the s
 | R50 | R600 a year (5.00% of what you add) | R200 (1.67%) | R50 (0.42%) |
 
 Above about R10 a ticket, buying every third month and putting in R3,000 is worth more than any strategy change in this repo.
+
