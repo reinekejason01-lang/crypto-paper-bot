@@ -5,12 +5,13 @@ name: nitro-crt
 # entry cannot be served by cron alone, because scheduled workflows are
 # best-effort and routinely 5-20 minutes late.
 #
-# Two crons cover US daylight saving: 13:20 UTC is 09:20 ET in summer, 14:20 UTC
-# is 09:20 ET in winter. Whichever fires at the wrong hour stands down in code
-# (its own guard), so the lane never trades a session it did not see open.
+# 14:20 UTC is 09:20 ET while the US is on standard time (until 14 March 2027,
+# past the end of this paper run). Do not add the 13:20 UTC line back for summer:
+# from 09:20 ET the loop must run until 13:00 ET, which is 4h42m and would be cut
+# off by the 240-minute job cap with a position still open. In summer use 13:20
+# UTC *instead*, not as well.
 on:
   schedule:
-    - cron: "20 13 * * 1-5"
     - cron: "20 14 * * 1-5"
   workflow_dispatch: {}      # lets Jason start a session by hand
 
