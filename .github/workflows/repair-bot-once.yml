@@ -1,0 +1,44 @@
+name: repair-bot-once
+
+# One-shot repair. main received a truncated bot.py from an upload that could
+# not carry the whole file. This restores the last good bot.py from history,
+# applies the reviewed diff, and refuses to commit unless the resulting blob is
+# byte-identical to the reviewed file. It only runs on a push to this file, and
+# the patch it needs is deleted in the same commit, so it is inert afterwards.
+on:
+  push:
+    paths:
+      - ".github/workflows/repair-bot-once.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Restore the last good bot.py and apply the reviewed diff
+        run: |
+          set -euo pipefail
+          test -f engine_wiring.patch
+          git checkout 1867313fc11c51f416c971ede26735800493675d -- bot.py
+          git apply --check engine_wiring.patch
+          git apply engine_wiring.patch
+          got=$(git hash-object bot.py)
+          echo "bot.py blob $got"
+          test "$got" = "0c6b0ee224ca812ea48a3678b9e45f1ba8f2cea6"
+
+      - name: Commit the repaired file
+        run: |
+          set -euo pipefail
+          git config user.name "crypto-paper-bot"
+          git config user.email "crypto-paper-bot@users.noreply.github.com"
+          git rm -q engine_wiring.patch
+          git add bot.py
+          git commit -m "Repair bot.py with the reviewed engine wiring"
+          for i in 1 2 3 4; do git pull --rebase --autostash && git push && break || sleep 8; done
