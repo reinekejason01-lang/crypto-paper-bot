@@ -18,6 +18,13 @@
   "daily_loss_limit_pct": 3.0,
   "max_bar_age_hours": 36,
   "systems": ["trend_ema", "rotation"],
+  "core": {
+    "enabled": true,
+    "ticker": "URTH",
+    "monthly_usd": 250.0,
+    "cost_bps": 5.0,
+    "max_price_age_days": 7
+  },
   "rotation": {
     "enabled": true,
     "universe": [

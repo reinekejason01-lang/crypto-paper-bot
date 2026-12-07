@@ -8,6 +8,7 @@ venv/
 
 # Big raw candle caches (re-downloadable with research/fetch_data.py)
 research/results/cache/
+research/results/cache_eq/
 
 # Local dry-run leftovers
 state/dryrun_state.json

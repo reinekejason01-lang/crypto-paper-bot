@@ -1,0 +1,56 @@
+name: core-index-lane
+
+# The monthly index buy, once a day at 05:00 UTC = 07:00 SAST.
+#
+# Separate from crypto-paper-bot on purpose:
+#   * the US session is closed, so the last daily bar is settled
+#   * a break in the trading workflow cannot stop the plan from recording
+#   * it needs no Alpaca keys at all, so nothing here can reach a broker
+#
+# It reads one free keyless price (Yahoo), buys at most once a calendar month,
+# and writes a paper ledger. It cannot sell and it cannot trade.
+
+on:
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch: {}   # lets Jason run it by hand if a day was missed
+
+concurrency:
+  group: core-index-lane
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run the core lane (paper ledger, no orders)
+        run: python core_lane.py
+
+      - name: Save the ledger, the curve and the phone line
+        if: always()
+        run: |
+          mkdir -p state logs paper
+          git config user.name "core-index-lane"
+          git config user.email "core-index-lane@users.noreply.github.com"
+          git add state paper logs
+          if git diff --cached --quiet; then
+            echo "no change"
+            exit 0
+          fi
+          git commit -m "core: $(date -u +%Y-%m-%d)"
+          for i in 1 2 3 4; do
+            git pull --rebase --autostash && git push && break || sleep 8
+          done
