@@ -42,9 +42,9 @@ World). If your platform only offers an S&P 500 fund, use that instead — same
 rules, one fund, no switching later.
 
 **When it buys:** once a month, on the first trading day of the month, for a
-fixed rand amount. The bot records the paper buy; you place the real one at your
-broker that week. Same amount every month, whether the market is up, down or
-boring.
+fixed rand amount (yours: **R1,000**). The bot records the paper buy; you place
+the real one at your broker that week. Same amount every month, whether the
+market is up, down or boring.
 
 **When it sells:** never. There is no sell function in `core_lane.py`. If you
 need money, you stop adding — you do not sell into a dip.
@@ -150,12 +150,13 @@ Over long periods it has tended to soften the dollar's effect, not remove it.
 
 ### The seed
 
+- **R1,000 a month, no lump sum.** That is your number, and it is what the repo
+  now runs: `config.json` -> `core.monthly_usd: 57.47`, which is R1,000 at
+  R17.40/$ (spot, 7 Dec 2026). The paper ledger's first entry is that exact buy,
+  so the record starts from your real amount and not a flattering one.
 - **Only money you would not need for five years.** Not school money, not race
-  money, not emergency money. If the answer is "R0", that is a completely
-  legitimate answer and you keep the paper record running until it changes.
-- Suggested shape if you have some: **R1,000–R2,500 to start, then R200–R500 a
-  month.** The monthly amount matters more than the starting amount, because the
-  monthly amount is the habit.
+  money, not emergency money. If a bad month would make you skip a buy, the
+  amount is too big — that is a sizing problem, not a strategy problem.
 - Never borrowed. Never money you would have to sell at the wrong time.
 
 ### The risk frame (this is the whole risk section)
@@ -201,11 +202,12 @@ Open the repo → **Actions** → the newest run of **core-index-lane** → read
 `paper/core.txt`. It is one line:
 
 ```
-2026-12-07 | CORE 1x $250 in -0.1% | URTH 1.260 units | paper | next buy next month
+2026-12-07 | CORE 1x $57 in -0.1% | URTH 0.290 units | paper | next buy next month
 ```
 
-- `1x` = monthly buys recorded so far. `$250 in` = total paid in. `-0.1%` = paper
-  gain at the last recorded price.
+- `1x` = monthly buys recorded so far. `$57 in` = total paid in, which is your
+  R1,000 at R17.40/$ (the ledger books dollars because the fund trades in
+  dollars). `-0.1%` = paper gain at the last recorded price.
 - `next buy next month` = everything is on track. `BUY DUE` = the month turned and
   no buy is recorded yet: tap **Run workflow** on `core-index-lane`, then place the
   real one at your broker.
@@ -222,7 +224,7 @@ That is the whole daily check. It is two minutes, and most days it is ten second
 1. Check `paper/core.txt`: the count should have gone up by one and it should say
    `next buy next month`.
 2. If it still says `BUY DUE`, in Actions tap **core-index-lane → Run workflow**.
-3. Place the same rand amount at your broker for the same fund.
+3. Place the same rand amount at your broker for the same fund — R1,000.
 4. Done. Do not look at the price again that day.
 
 **Weekly review — 30 minutes, Sunday 07:00.**
@@ -256,19 +258,70 @@ app.
 
 ---
 
-## 7. What a realistic return on a small seed looks like
+## 7. What R1,000 a month actually does
 
-At about 12% a year — which is the good end of the measured range, not the
-guaranteed middle — **R10,000 makes about R100 a month on average, and can lose
-R2,000 in a bad month.** R2,000 makes about R20 a month. With R300 a month added
-on top, after a year you have put in R3,600 and you should expect something like
-R150-R250 of growth, with the real answer arriving in years, not months.
+Your number, and it is the right shape: small enough that a bad year is annoying
+rather than life-changing, and regular enough to be a habit instead of a bet.
+Everything below regenerates with `python research/rand_plan.py`, which writes
+`research/results/report_rand_plan.md`. Rate used: **R17.40 per US$1** (spot,
+7 Dec 2026), so R1,000 = **$57.47** a month. That rate is the one soft number in
+this page — you pay rand, the fund trades dollars, and next year's rate is
+unknown.
 
-That is not a reason to trade harder. It is arithmetic: **income scales with
-capital, not with cleverness.** R8,000 a month at 12% a year needs about R800,000
-invested. No strategy in this repo — or in any honest one — closes that gap. The
-thing that closes it is the amount you add every month, for a long time, without
-touching it.
+**The measured plan, scaled to your amount** (R1,000 into URTH on the first
+session of every month, 2017-01 → 2026-11, 5 bps per side):
+
+| | Result |
+|---|---|
+| Months bought | 119 |
+| Paid in | R118,997 |
+| Worth at the end | **R229,446** |
+| Profit | R110,449 |
+| Money-weighted return | 12.73% a year |
+| Worst paper gap to money paid in | −19.5% (23 Mar 2020) |
+| That day, in rand | paid in R38,999, paper book said R31,407 — a hole of about **R7,600** |
+
+That last row is the one to read twice. Ten years of R1,000 a month did work, and
+in the middle of it there was a stretch where the phone would have shown you
+R7,600 less than you had put in. Nothing is lost unless you sell in that stretch.
+
+**Forward arithmetic — a calculator, not a forecast** (R1,000 added every month,
+nothing sold, no lump sum):
+
+| Years | Paid in | At 6% a year | At 12.73% a year |
+|---|---|---|---|
+| 5 | R60,000 | R69,486 | R81,763 |
+| 10 | R120,000 | R162,473 | R230,614 |
+| 20 | R240,000 | R453,439 | R994,946 |
+
+The 12.73% column is the last decade repeating. It will not repeat. The 6% column
+is a bad decade. **Plan on something between R70,000 and R230,000 after ten
+years — not on R230,000.** At five years the honest range is R69,000-R82,000 on
+R60,000 paid in: a small gain, because the years are what do the work.
+
+**What the broker takes** (same measured run, only the cost changes):
+
+| Cost per purchase | A year | Fees over the ten years |
+|---|---|---|
+| 0.25% | 12.69% | R297 |
+| 0.50% | 12.64% | R595 |
+| 1.00% | 12.55% | R1,190 |
+
+A percentage fee is survivable at this size — 1% a purchase costs about 0.18
+points a year. A **flat fee per ticket is the thing that bites**: at R25 a ticket,
+twelve buys a year is R300, or 2.5% of the R12,000 you add, which is most of a
+good year's growth. If your platform charges a flat fee, do not silently skip
+months — the paper ledger would keep buying and stop matching your broker. Tell
+me before the first real buy and I will switch the lane to one R3,000 buy every
+third month, which cuts those tickets to four a year.
+
+And the blunt part: R1,000 a month will not produce an income next year. It
+produces about **R9,500-R21,800 in total growth after five years**, and a pot of
+roughly R450,000-R1,000,000 after twenty. That is the honest timeline for "make
+money by trading" — not next year, about two decades of boring. **Income scales
+with capital plus time, not with cleverness.** R8,000 a month of income at 12% a
+year needs about R800,000 invested. No strategy in this repo, or in any honest
+one, skips the waiting.
 
 ---
 
@@ -299,6 +352,7 @@ Print these. They are the only decisions you are allowed to make in a bad week.
 pip install -r requirements.txt
 python research/fetch_equity.py        # free, keyless Yahoo daily bars
 python research/index_core.py          # §4 tables, writes report_index_core.md
+python research/rand_plan.py           # §7 rand tables, writes report_rand_plan.md
 python research/equity_lane.py         # §1 walk-forward, 144 configs, 10 years holdout
 python research/rotation.py            # the crypto rotation studies behind §3
 python -m pytest -q                    # 89 tests, including the core lane's
