@@ -11,6 +11,27 @@ which is what you want from a bot.
 
 ---
 
+## Start here: the plan is one index, bought monthly
+
+The research below answers "can I trade my way to income?" honestly, and the
+answer is no. What survived every honest test is the benchmark itself, so the
+plan is now built around it: **one broad index fund (URTH / MSCI World), bought
+once a month, never sold**, tracked in paper by a new `core` lane that cannot
+place an order. The trading lanes stay paper-only for a year as the evidence
+that would change the answer.
+
+The full plan — strategy, measured case, real-money gate, the SAST checklist and
+the "what would make me stop" list — is [`docs/PLAYBOOK.md`](docs/PLAYBOOK.md).
+The benchmark measurements are [`research/results/report_index_core.md`](research/results/report_index_core.md),
+reproducible with `python research/index_core.py`.
+
+The short version of the evidence: over the exact window the equity lane was
+walked forward (2003-05-27 → 2026-11-30, 5 bps per side), the best rule-based
+system made **6.32%/yr at Sharpe 0.54** and simply holding SPY made **11.06%/yr
+at Sharpe 0.66**. Trading the index lost to owning it.
+
+---
+
 ## The honest result first
 
 I tested three genuinely different strategies on real Coinbase price history, with fees and
@@ -70,7 +91,7 @@ Full numbers, every parameter set and the zero-cost proof: [`research/results/re
 
 After that, I stopped trying to trade *faster* and tried trading *wider*: rank a whole universe
 of crypto assets by recent return, hold the strong ones, sit in cash otherwise. This is the first
-thing in the project that looks like a real, repeatable edge, and it is the best risk-adjusted
+thing in this project that looks like a real, repeatable edge, and it is the best risk-adjusted
 result by a wide margin:
 
 | Strategy (out of sample, after costs) | CAGR | Sharpe | Max DD | Months + |
@@ -271,6 +292,7 @@ Everything is in `config.json` (safe to edit in the GitHub web editor):
 | `daily_loss_limit_pct` | Kill-switch threshold |
 | `timeframe` | `1Day` (chosen). `4Hour` and `1Hour` were tested and lost money |
 | `strategy` | `trend_ema` (chosen) or `donchian_vol`. **Do not use** `pullback_ema`, `rsi2_trend`, `squeeze_breakout` — they are kept only so the research can be re-run, and the bot logs a warning if you select one. The rotation study is research-only and is not wired into the live bot |
+| `core` | The plan lane: `ticker`, `monthly_usd`, `cost_bps`, `max_price_age_days`. Paper ledger only |
 
 ### To go live later (do not do this until paper has run for a few months)
 
@@ -301,43 +323,59 @@ committed back. The trade-off is the scheduler's imprecision, listed above.
 | File | Purpose |
 |---|---|
 | `bot.py` | Everything the bot does: data, indicators, strategies, sizing, orders, state, backtest |
+| `core_lane.py` | The plan: one index bought monthly, paper ledger, no broker client, no sell path |
 | `config.json` | Your settings. No secrets in here, ever |
 | `requirements.txt` | Pinned dependencies |
 | `.github/workflows/bot.yml` | The 10-minute schedule and the state commit |
+| `.github/workflows/core.yml` | The daily 05:00 UTC plan lane |
 | `.github/workflows/research.yml` | Manual: re-run the backtests |
 | `research/run_research.py` | The backtest experiment (in-sample selection, out-of-sample report) |
 | `research/fetch_data.py` | Downloads the price history once |
+| `research/index_core.py` | The benchmark study behind the plan |
 | `research/results/report.md` | Daily study: full results, all strategies, all parameter sets |
 | `research/results/report_income.md` | Income study: 1h/4h results, monthly income view, zero-cost proof |
 | `research/cost_sensitivity.py` | Is it failing on fees, or does it have no edge? |
 | `research/results/report_reliability.md` | Rotation study: the best edge found, and why it still is not income |
+| `research/results/report_index_core.md` | The benchmark, measured: decades, monthly buying, cost of timing |
 | `research/fetch_universe.py` | Download daily bars for the crypto universe |
 | `research/rotation.py` | Cross-sectional momentum rotation backtest |
 | `research/rotation_variants.py` | Volatility targeting and regime filter on top of it |
+| `docs/PLAYBOOK.md` | The plan on a phone: strategy, gate, schedule, stop list |
+| `docs/NOTES.md` | Your weekly discipline log |
 | `state/state.json` | Created on first run. The bot's memory |
+| `state/core_ledger.json` | The plan lane's paper ledger |
 | `logs/bot.log` | Every decision, newest last |
 
 You can run the backtest yourself any time: **Actions → strategy-research → Run workflow**.
 
 ---
 
-## Two systems now run side by side in paper
+## Three lanes: two paper trading systems and the plan
 
-`config.json` has a `systems` list. Both lanes read the same live prices every
-10 minutes and each keeps its own equity curve in `paper/`, which the workflow
-commits back:
+`config.json` has a `systems` list for the trading lanes. Both read the same live
+prices every 10 minutes and each keeps its own equity curve in `paper/`, which
+the workflow commits back. The `core` lane is separate on purpose — its own
+daily job (`.github/workflows/core.yml`, 05:00 UTC / 07:00 SAST), no Alpaca keys,
+and a paper ledger in `state/core_ledger.json`:
 
 | Lane | What it does | Sends orders? |
 |---|---|---|
 | `trend_ema` | the original single-asset 200-day trend system | yes, to Alpaca paper |
 | `rotation` | ranks 20 coins, holds the top 10 above their 200-day average, volatility-targeted to 20%, all cash while BTC is under its 200-day average | **no** — shadow ledger only |
+| `core` | buys one index ETF (URTH) once a month, marks it to market, never sells — **the plan** | **no** — paper ledger only (`core_lane.py`) |
 
 The rotation is a shadow book on purpose. Two strategies sharing one Alpaca
 account would fight over the same buying power and each would corrupt the
 other's positions. Shadow keeps the comparison honest and cannot place a wrong
 order. Costs (25 bps per side) are still charged on its turnover.
 
-`paper/summary.txt` is the one line to read on a phone:
+`paper/core.txt` is the one line that matters — the plan, on a phone:
+
+```
+2026-12-07 | CORE 1x $250 in -0.1% | URTH 1.260 units | paper | next buy next month
+```
+
+`paper/summary.txt` is the research line (the two paper trading lanes):
 
 ```
 2026-12-06 | ROT +1.10% MTD DD -4.2% 42% months+ | TREND +0.42% MTD DD -1.8% 33% months+ | paper
