@@ -221,6 +221,23 @@ def test_skip_on_news_can_be_switched_on_and_is_then_explicit():
     assert ctx.action == "skip" and ctx.why
 
 
+def test_the_drive_is_measured_from_the_regular_open_not_the_premarket():
+    """A 04:00 pre-market impulse must not become the 09:30 opening drive."""
+    pre = bars([(100, 130, 99, 128)], start="2026-12-04 04:00")
+    sess = bars([(100, 100.6, 99.8, 100.5), (100.5, 101.1, 100.3, 101.0),
+                 (101.0, 101.6, 100.8, 101.5)], start="2026-12-04 09:30")
+    ctx = mc.assess(DAY, pd.concat([pre, sess]), spread_bps=3.0,
+                    spread_median=3.0, travel_median=1.0)
+    assert ctx.regime["name"] == "trend_day"
+    assert ctx.drive["range"] < 2.0, "a 30-point pre-market bar would blow this up"
+
+
+def test_a_pre_open_snapshot_skips_instead_of_reading_the_premarket():
+    pre = bars([(100, 130, 99, 128)], start="2026-12-04 04:00")
+    ctx = mc.assess(DAY, pre, spread_bps=3.0, spread_median=3.0, travel_median=1.0)
+    assert ctx.action == "skip" and "not opened" in ctx.why[0]
+
+
 # --------------------------------------------------------------------------- #
 # the containment tests -- the reason this module is safe
 # --------------------------------------------------------------------------- #
