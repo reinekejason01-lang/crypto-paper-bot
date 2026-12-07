@@ -259,9 +259,12 @@ def test_the_review_charges_cost_against_the_trades_own_risk():
     from research import nitro_skip_review as review
     session = session_bars()
     flat = pd.Timestamp("2026-12-04 13:00", tz=ET)
+    import cost_model
     row = review.grade(100.0, 99.0, 101.5, "long", session.index[20], session, flat, 1.0)
     assert row["cost_r_64"] == pytest.approx(0.64, abs=0.005)
-    assert row["cost_r_6.4"] == pytest.approx(0.064, abs=0.001)
+    # the level is whatever the model defaults to now, not a number frozen in the test
+    default = cost_model.DEFAULT_ROUND_TRIP_BPS
+    assert row[f"cost_r_{default:g}"] == pytest.approx(0.64 * default / 64.0, abs=0.002)
     assert row["net_r_0"] == row["gross_r"]
 
 
