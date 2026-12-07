@@ -135,7 +135,7 @@ def test_corrupt_ledger_fails_closed(tmp_path, log):
 
 
 @pytest.mark.parametrize("bad", [0, -100, 200_000])
- def test_absurd_monthly_amount_is_refused(bad):
+def test_absurd_monthly_amount_is_refused(bad):
     with pytest.raises(core_lane.CoreError):
         core_lane._params(_cfg(monthly_usd=bad))
 
