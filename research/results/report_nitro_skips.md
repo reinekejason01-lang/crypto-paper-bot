@@ -112,3 +112,12 @@ without touching the rules.
 
 Nothing in either piece can place an order, size a position, or reach a broker.
 `ALLOW_LIVE`, the guard and every lane are untouched.
+
+
+## Cost re-baselined (2026-12-07)
+
+The 64 bps round trip used throughout this report was never measured against
+Alpaca. The measured figure is 4 bps; see `research/results/report_venue_cost.md`
+for the sources, the arithmetic and the full sweep at 1/2/4/6/10/64 bps. At 4 bps
+today's six triggered-while-refused setups were -1.07R in total, not -39.66R, and
+at 2 bps they were +0.22R. Nothing else in this report changes.
