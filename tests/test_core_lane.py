@@ -135,7 +135,7 @@ def test_corrupt_ledger_fails_closed(tmp_path, log):
 
 
 @pytest.mark.parametrize("bad", [0, -100, 200_000])
-def test_absurd_monthly_amount_is_refused(bad):
+ def test_absurd_monthly_amount_is_refused(bad):
     with pytest.raises(core_lane.CoreError):
         core_lane._params(_cfg(monthly_usd=bad))
 
@@ -195,13 +195,17 @@ def test_daily_job_is_red_on_a_missed_buy_day(env, cfg, monkeypatch):
     assert (env / "paper" / "core.txt").read_text().startswith("2026-12-03 | CORE no buys yet")
 
 
-def test_shipped_config_enables_the_core_lane_and_stays_paper():
+def test_shipped_config_keeps_the_core_lane_off_and_the_guards_untouched():
+    """The core lane is switched off in config, not deleted, and nothing widened."""
     from conftest import ROOT
     raw = json.loads((ROOT / "config.json").read_text())
     assert raw["mode"] == "paper"
-    assert raw["core"]["enabled"] is True
-    assert raw["systems"] == ["trend_ema", "rotation"], \
-        "the plan lane runs from its own daily job; the trading lane's systems are unchanged"
+    assert raw["core"]["enabled"] is False
+    assert raw["systems"] == ["rotation"], \
+        "the trend lane is off; the rotation lane is disabled by its own flag"
+    assert raw["rotation"]["enabled"] is False
     assert raw["risk_per_trade_pct"] == 1.0, "risk settings must not be widened"
     assert raw["daily_loss_limit_pct"] == 3.0, "the kill switch must not be widened"
     assert raw["max_open_positions"] == 2
+    assert raw["engine"]["weekly_loss_limit_pct"] == 5.0
+    assert raw["engine"]["max_cost_pct_of_risk"] == 25.0

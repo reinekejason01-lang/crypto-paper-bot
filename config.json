@@ -8,7 +8,10 @@
     "atr_n": 14,
     "stop_atr": 2.5
   },
-  "symbols": ["BTC/USD", "ETH/USD"],
+  "symbols": [
+    "BTC/USD",
+    "ETH/USD"
+  ],
   "timeframe": "1Day",
   "lookback_bars": 400,
   "risk_per_trade_pct": 1.0,
@@ -27,32 +30,117 @@
     "cooldown_days": 2,
     "max_cost_pct_of_risk": 25.0,
     "assumed_edge_bps": 90.0,
-    "costs": {"fee_bps": 25.0, "slip_bps": 5.0, "spread_bps": 4.0},
-    "strategies": {"orb": false, "crt": false}
+    "costs": {
+      "fee_bps": 25.0,
+      "slip_bps": 5.0,
+      "spread_bps": 4.0
+    },
+    "strategies": {
+      "orb": false,
+      "crt": false
+    }
   },
-  "systems": ["trend_ema", "rotation"],
+  "systems": [
+    "rotation"
+  ],
+  "orb_crt": {
+    "enabled": false,
+    "mode": "measure",
+    "rule": "crt_bias_ema",
+    "symbols": [
+      "QQQ",
+      "SPY",
+      "DIA",
+      "GLD"
+    ],
+    "initial_equity": 10000.0,
+    "risk_per_trade_pct": 0.25,
+    "max_position_pct": 5.0,
+    "max_notional_usd": 500.0,
+    "max_exposure_pct": 20.0,
+    "measured_net_edge_bps": -2.8,
+    "costs": {
+      "fee_bps": 0.0,
+      "slip_bps": 1.0,
+      "spread_bps": 5.0
+    }
+  },
   "core": {
-    "enabled": true,
+    "enabled": false,
     "ticker": "URTH",
     "monthly_usd": 57.47,
     "cost_bps": 5.0,
     "max_price_age_days": 7
   },
   "rotation": {
-    "enabled": true,
+    "enabled": false,
     "universe": [
-      "BTC/USD", "ETH/USD", "SOL/USD", "LTC/USD", "XRP/USD", "BCH/USD",
-      "ADA/USD", "LINK/USD", "DOGE/USD", "DOT/USD", "AVAX/USD", "ATOM/USD",
-      "XLM/USD", "ETC/USD", "FIL/USD", "ALGO/USD", "UNI/USD", "AAVE/USD",
-      "MATIC/USD", "XTZ/USD"
+      "BTC/USD",
+      "ETH/USD",
+      "SOL/USD",
+      "LTC/USD",
+      "XRP/USD",
+      "BCH/USD",
+      "ADA/USD",
+      "LINK/USD",
+      "DOGE/USD",
+      "DOT/USD",
+      "AVAX/USD",
+      "ATOM/USD",
+      "XLM/USD",
+      "ETC/USD",
+      "FIL/USD",
+      "ALGO/USD",
+      "UNI/USD",
+      "AAVE/USD",
+      "MATIC/USD",
+      "XTZ/USD"
     ],
     "top_k": 10,
     "look": 30,
     "rebal": 7,
     "trend_n": 200,
-    "vol_target": 0.20,
+    "vol_target": 0.2,
     "regime": true,
     "cost_bps": 25.0,
     "initial_equity": 10000.0
+  },
+  "nitro": {
+    "enabled": true,
+    "mode": "measure",
+    "symbols": {
+      "QQQ": "MNQ",
+      "SPY": "MES",
+      "GLD": "MGC",
+      "DIA": "MYM"
+    },
+    "initial_equity": 100000.0,
+    "risk_per_trade_pct": 0.75,
+    "max_position_pct": 25.0,
+    "max_notional_usd": 25000.0,
+    "max_exposure_pct": 50.0,
+    "measured_net_edge_bps": 0.0,
+    "no_bias_policy": "SKIP",
+    "entry_style": "DIRECT",
+    "target_r": 1.5,
+    "min_stop_pct": 0.5,
+    "max_trades_per_day": 2,
+    "rejection_body": 0.55,
+    "session": {
+      "start": "09:30",
+      "entry_cutoff": "12:00",
+      "flat": "13:00"
+    },
+    "chop": {
+      "bars": 20,
+      "flip_bars": 30,
+      "wick_ratio": 0.65,
+      "body_ratio": 0.35
+    },
+    "costs": {
+      "fee_bps": 0.0,
+      "slip_bps": 1.0,
+      "spread_bps": 5.0
+    }
   }
 }

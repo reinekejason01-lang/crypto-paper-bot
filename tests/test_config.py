@@ -71,9 +71,19 @@ def test_shipped_config_still_loads(keys):
     """The config the bot actually runs must pass every new check unchanged."""
     cfg = bot.load_config(ROOT / "config.json", require_keys=True)
     assert cfg["strategy"] == "trend_ema"
-    assert cfg["systems"] == ["trend_ema", "rotation"]
+    assert cfg["systems"] == ["rotation"]
     assert cfg["risk_per_trade_pct"] == 1.0
     assert cfg["max_position_pct"] == 25.0
     assert cfg["max_open_positions"] == 2
     assert cfg["daily_loss_limit_pct"] == 3.0
     assert cfg["mode"] == "paper"
+
+
+def test_shipped_config_trades_nitro_and_nothing_else(keys):
+    """One lane on. The others are switched off in config, not deleted."""
+    cfg = bot.load_config(ROOT / "config.json", require_keys=True)
+    assert cfg["nitro"]["enabled"] is True
+    assert cfg["nitro"]["mode"] == "measure"
+    assert cfg["core"]["enabled"] is False
+    assert cfg["rotation"]["enabled"] is False
+    assert cfg["orb_crt"]["enabled"] is False
