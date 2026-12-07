@@ -39,6 +39,7 @@ import nitro_crt as nitro
 ET = ZoneInfo("America/New_York")
 STATE_PATH = Path("state/nitro_crt.json")
 JOURNAL_PATH = Path("paper/nitro_crt_journal.jsonl")
+SKIPS_PATH = Path("paper/nitro_skips.jsonl")
 EQUITY_PATH = Path("paper/nitro_crt_equity.csv")
 SUMMARY_PATH = Path("paper/summary.txt")
 CALENDAR_PATH = Path("calendar_us.json")
@@ -207,6 +208,7 @@ def poll_once(cfg: dict | None, state: dict | None = None, now: datetime | None 
     eng = _engine(cfg, state, conf, day)
     skipped: list[str] = []
     seen_bias = "NONE"
+    seen_skips = _skip_keys()
 
     for symbol in conf["symbols"]:
         try:
@@ -222,6 +224,9 @@ def poll_once(cfg: dict | None, state: dict | None = None, now: datetime | None 
         plan = nitro.plan_session(session, h1, day, conf, calendar())
         seen_bias = plan.bias.get("state", "NONE")
         skipped += [s["code"] for s in plan.skips]
+        # Every declined setup keeps its levels in the skip log. This is a
+        # write, never a read: the plan above is already final.
+        _log_skips(plan, symbol, conf, seen_skips, now=now)
 
         for trade in plan.trades:
             key = trade["setup"]
@@ -361,6 +366,84 @@ def _journal(day: date, trade: dict) -> None:
            "r": round(float(trade.get("r") or 0.0), 3)}
     with open(p, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(rec) + "\n")
+
+
+def _skip_keys(path: Path | None = None) -> set[str]:
+    """Setup keys already in the skip log, so a 15-second poll cannot repeat one."""
+    p = Path(path or SKIPS_PATH)
+    keys: set[str] = set()
+    if not p.exists():
+        return keys
+    try:
+        lines = p.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return keys
+    for line in lines:
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        key = rec.get("key")
+        if key:
+            keys.add(str(key))
+    return keys
+
+
+def _skip_key(day: date, symbol: str, skip: dict) -> str:
+    return "|".join([day.isoformat(), symbol, str(skip.get("tf")), str(skip.get("side")),
+                     str(skip.get("c3_start")), str(skip.get("code"))])
+
+
+def _log_skips(plan: nitro.Decision, symbol: str, conf: dict, seen: set[str],
+               path: Path | None = None, now: datetime | None = None) -> int:
+    """Append every declined setup that has levels to the skip log.
+
+    Pure logging: it reads the plan, writes a file, and returns a count. The
+    plan has already been decided; nothing here is fed back into a decision,
+    and a failure to write must never disturb the lane, so it is best-effort.
+
+    A skip without a setup identity ("no setup", "calendar", "no bias") is not
+    logged: there is no setup to keep levels for, and it would be written on
+    every poll for the whole session.
+    """
+    p = Path(path or SKIPS_PATH)
+    written = 0
+    records = []
+    for s in plan.skips:
+        if "c3_start" not in s:
+            continue
+        key = _skip_key(plan.day, symbol, s)
+        if key in seen:
+            continue
+        records.append({
+            "key": key, "logged_at": (now or _now_et()).isoformat(timespec="seconds"),
+            "day": plan.day.isoformat(), "market": symbol,
+            "futures": conf.get("symbols", {}).get(symbol),
+            "timeframe": s.get("tf"), "setup_side": s.get("side"),
+            "bias": s.get("bias"), "bias_level": s.get("bias_level"),
+            "bias_at": s.get("bias_at"),
+            "reason": s.get("code"), "why": s.get("why"),
+            "c3_start": s.get("c3_start"), "c3_end": s.get("c3_end"),
+            "level": s.get("level"), "tp": s.get("tp"),
+            "triggered": s.get("triggered", False),
+            "trigger_at": s.get("trigger_at"), "trigger_price": s.get("trigger_price"),
+            "entry": s.get("entry"), "stop": s.get("stop"), "risk": s.get("risk"),
+            "risk_pct": s.get("risk_pct"), "c1_at": s.get("c1_at"), "c2_at": s.get("c2_at"),
+        })
+    if not records:
+        return 0
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, "a", encoding="utf-8") as fh:
+            for rec in records:
+                fh.write(json.dumps(rec) + "\n")
+        written = len(records)
+    except OSError:                      # a full disk must not stop the session
+        written = 0
+    seen.update(_skip_key(plan.day, symbol, {
+        "tf": r["timeframe"], "side": r["setup_side"], "c3_start": r["c3_start"],
+        "code": r["reason"]}) for r in records)
+    return written
 
 
 def _write_line(text: str) -> None:
