@@ -23,10 +23,10 @@ own risk:
 
     cost_r = bps / 10_000 * entry / risk
 
-so a tight stop pays more R for the same spread. The default is 64 bps because
-that is the figure the brief names; 6.4 bps and zero are printed alongside,
-because at 64 bps every trade in this strategy loses and the conclusion stops
-being about the filter.
+so a tight stop pays more R for the same spread. The headline is
+``cost_model.DEFAULT_ROUND_TRIP_BPS`` (the measured 4 bps) and every level in
+``cost_model.SWEEP`` is printed alongside, including the old 64 bps -- the point
+is to see where the answer changes, not to pick the cost that suits it.
 
     python research/nitro_skip_review.py                  # today, ET
     python research/nitro_skip_review.py --day 2026-12-07
@@ -47,6 +47,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import cost_model                                # noqa: E402
 import nitro_crt as nitro                      # noqa: E402
 
 ET = ZoneInfo("America/New_York")
@@ -83,17 +84,17 @@ def day_bars(m1: pd.DataFrame, day: date) -> pd.DataFrame:
     return m1.loc[(m1.index >= start) & (m1.index < flat)]
 
 
-COSTS = (0.0, 6.4, 64.0)
+COSTS = (0.0,) + tuple(cost_model.SWEEP)
 
 
 def grade(entry: float, stop: float, target: float, side: str, entry_at, session: pd.DataFrame,
           flat_at: pd.Timestamp, risk: float) -> dict:
-    """Replay one would-be trade to the flat, and score it at three cost levels.
+    """Replay one would-be trade to the flat, and score it at every cost level.
 
     The risk is a price distance, so the same spread costs a different amount of
     R on every trade: halve the stop and the round trip doubles in R. That is
-    why all three cost levels are kept rather than one -- at 64 bps the answer
-    is decided by the venue alone, and at zero it is decided by the rules alone.
+    why every level is kept rather than one -- at 64 bps the answer is decided
+    by the venue assumption, and at zero it is decided by the rules alone.
     """
     out = nitro.walk_exit(session, entry_at, side, entry, stop, target, flat_at)
     direction = 1.0 if side == "long" else -1.0
@@ -208,7 +209,8 @@ def from_log(day: date, session: pd.DataFrame, flat: pd.Timestamp) -> list[dict]
     return rows
 
 
-def summarise(rows: list[dict], key: str, cost_key: str = "net_r_64") -> dict:
+def summarise(rows: list[dict], key: str,
+              cost_key: str = f"net_r_{cost_model.DEFAULT_ROUND_TRIP_BPS:g}") -> dict:
     out: dict = {}
     for row in rows:
         k = str(row.get(key))
@@ -245,7 +247,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="grade the setups the lane declined")
     ap.add_argument("--day", default=None, help="YYYY-MM-DD (default: today, ET)")
     ap.add_argument("--symbols", default=",".join(SYMBOLS))
-    ap.add_argument("--cost-bps", type=float, default=64.0)
+    ap.add_argument("--cost-bps", type=float, default=cost_model.DEFAULT_ROUND_TRIP_BPS,
+                    help="round-trip bps for the headline; the sweep is always printed")
     args = ap.parse_args(argv)
     day = date.fromisoformat(args.day) if args.day else datetime.now(ET).date()
     symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
@@ -282,12 +285,14 @@ def main(argv: list[str] | None = None) -> int:
         "generated_at": datetime.now(ET).isoformat(timespec="seconds"),
         "source": "bars",
         "cost_bps": list(COSTS),
+        "default_cost_bps": cost_model.DEFAULT_ROUND_TRIP_BPS,
         "rules": {k: rules.get(k) for k in ("no_bias_policy", "entry_style", "target_r",
                                             "min_stop_pct", "max_trades_per_day", "session")},
         "setups": len(rows),
         "triggered_setups": [{k: r.get(k) for k in
                               ("market", "timeframe", "side", "reason", "entry_at", "entry",
-                               "stop", "tp", "risk_pct", "outcome", "gross_r", "net_r_6.4")}
+                               "stop", "tp", "risk_pct", "outcome", "gross_r",
+                               f"net_r_{cost_model.DEFAULT_ROUND_TRIP_BPS:g}")}
                              for r in rows if r.get("entry")],
         "reasons": counted,
         "by_reason": summarise([r for r in rows if r.get("outcome")], "reason"),
@@ -306,10 +311,16 @@ def main(argv: list[str] | None = None) -> int:
     wins = sum(1 for r in graded if r["outcome"] == "target")
     print(f"refused for direction, and actually triggered: {len(graded)} "
           f"({wins} would have hit target, {len(graded) - wins} stopped)")
-    for bps in COSTS:
-        total = sum(float(r.get(f"net_r_{bps:g}") or 0.0) for r in graded)
+    bps = float(args.cost_bps)
+    for r in graded:
+        print(f"  {r['market']:<4} {r['side']:<5} {r['timeframe']}m  entry {r['entry']:.2f}  "
+              f"risk {r['risk_pct']:.3f}%  {r['outcome']:<6}  gross {r['gross_r']:+.2f}R  "
+              f"net@4bps {float(r.get('net_r_4') or 0):+.2f}R")
+    for level in COSTS:
+        total = sum(float(r.get(f"net_r_{level:g}") or 0.0) for r in graded)
         per = total / len(graded)
-        print(f"  after {bps:g} bps round trip: {total:+.2f}R total, {per:+.2f}R per trade")
+        mark = "  <- headline" if float(level) == bps else ""
+        print(f"  after {level:g} bps round trip: {total:+.2f}R total, {per:+.2f}R per trade{mark}")
     for key in ("by_side", "by_market", "by_bias"):
         print(f"  {key}: {payload[key]}")
     return 0
