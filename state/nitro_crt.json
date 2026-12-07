@@ -1,0 +1,33 @@
+{
+  "day": "2026-12-07",
+  "day_start_equity": 100000.0,
+  "done": [],
+  "engine": {
+    "consecutive_losses": 0,
+    "cooldown_reason": null,
+    "cooldown_until": null,
+    "entries_total": 0,
+    "refusals": [],
+    "risk_cap_pct": 0.75,
+    "sessions": {
+      "2026-12-07": {}
+    },
+    "version": 1,
+    "week": [
+      2026,
+      50
+    ],
+    "week_start_equity": 100000.0
+  },
+  "equity": 100000.0,
+  "initial_equity": 100000.0,
+  "last_line": "NITRO session over",
+  "late_days": [],
+  "open": {},
+  "peak": 100000.0,
+  "started": "2026-12-07",
+  "trades": 0,
+  "updated_at": "2026-12-07T13:02:03-05:00",
+  "version": 1,
+  "wins": 0
+}
