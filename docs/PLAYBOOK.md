@@ -360,3 +360,54 @@ python -m pytest -q                    # 89 tests, including the core lane's
 
 If a number in this document ever stops matching those scripts, the script is
 right and this document is stale. That is the point of writing it down.
+
+---
+
+## 10. What the bot now refuses to do
+
+Added 2026-12-07. This is the machine, not advice. Every line below is enforced
+in `execution.py` and has a test in `tests/test_execution_engine.py` that proves
+the block actually blocks.
+
+**It refuses a second attempt.** One entry per market per UTC session, ever. If
+a trade stops out, that market is finished for the day — no re-entry in either
+direction, no "better setup later".
+
+**It refuses revenge.** A market that lost today is closed for the day. Two
+losing trades in a row anywhere in the book close the whole book for the day.
+
+**It refuses to add to a loser.** There is no code path that buys more of an open
+position. No averaging in, no doubling down.
+
+**It refuses to grow the size after a loss.** Risk per trade can only stay the
+same or fall. The ceiling that gets recorded at the losing trade is the ceiling
+the next trade uses, even if the config asks for more.
+
+**It refuses to let one trade own the account.** Size comes from a fixed 1% of
+equity to the stop, then is capped at 25% of equity per position, $25,000 per
+trade, and 50% total exposure across the book. On a R10,000 account that is a
+R2,500 position, not the $173,578 the old log showed.
+
+**It refuses to trade through a bad day or a bad week.** 3% down on the day, 5%
+down on the week, or 12% below the peak (the existing kill switch) and no new
+entries. A 2.5% down day or two losses in a row also starts a cool-down, and the
+journal says which one fired.
+
+**It refuses trades that cannot pay for themselves.** Costs are charged inside
+the engine: 25 bps fee + 5 bps slippage + 4 bps spread, so 64 bps for a round
+trip. A trade whose expected edge is below that is refused, and so is one whose
+costs are more than a quarter of the risk it is taking. Recorded P&L is after
+those costs. Honest caveat: the daily trend lane has no measured per-trade edge,
+so it is tested against a deliberately conservative 90 bps assumption
+(`engine.assumed_edge_bps`). That assumption is not evidence.
+
+**The one line you read.** `paper/summary.txt`. If it ends with
+`| guards 2 refusals`, the last line of `paper/journal.jsonl` names the market
+and the rule that refused it, in the same sentence. On a quiet day it ends at
+`| paper` and there is nothing to do.
+
+**What this engine is not.** It does not create an edge and it does not pick a
+strategy. ORB and CRT ship wired in but switched off (`engine.strategies` in
+`config.json`, both `false`), because their rules have not been measured — the
+locked ORB-vs-CRT head-to-head supplies the rules and the numbers. Until that
+lands, enabling either flag is a research experiment, not a trade.
