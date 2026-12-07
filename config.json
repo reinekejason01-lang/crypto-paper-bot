@@ -142,5 +142,15 @@
       "slip_bps": 1.0,
       "spread_bps": 5.0
     }
+  },
+  "market_context": {
+    "enabled": true,
+    "mode": "shadow",
+    "symbols": {
+      "QQQ": "MNQ",
+      "SPY": "MES",
+      "GLD": "MGC",
+      "DIA": "MYM"
+    }
   }
 }

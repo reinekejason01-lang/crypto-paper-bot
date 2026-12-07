@@ -1,0 +1,54 @@
+name: market-context-shadow
+
+# Read-only. It never trades and it never touches the Nitro lane's state: it
+# re-plans the session with the unchanged CRT rules, asks the context layer for
+# its verdict, and appends what the layer WOULD have done. Two snapshots per
+# session, after the 09:30 ET open and before the 12:00 ET entry cutoff.
+on:
+  schedule:
+    - cron: "5 15 * * 1-5"      # 10:05 ET
+    - cron: "35 16 * * 1-5"     # 11:35 ET
+  workflow_dispatch: {}
+
+concurrency:
+  group: market-context-shadow
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Snapshot the session
+        run: python market_context_shadow.py
+
+      # Only this file: the lane owns state/ and paper/summary.txt, and a shadow
+      # job that rewrites those could collide with the session it is watching.
+      - name: Save the shadow log
+        if: always()
+        run: |
+          if [ ! -f paper/market_context_shadow.jsonl ]; then
+            echo "nothing logged"; exit 0
+          fi
+          git config user.name "crypto-paper-bot"
+          git config user.email "crypto-paper-bot@users.noreply.github.com"
+          git add paper/market_context_shadow.jsonl
+          if git diff --cached --quiet; then
+            echo "no new shadow records"; exit 0
+          fi
+          git commit -m "context-shadow: $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3 4; do
+            git pull --rebase --autostash && git push && break || sleep 8
+          done
