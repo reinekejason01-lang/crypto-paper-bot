@@ -278,9 +278,16 @@ def assess(day: date, m5: pd.DataFrame, conf: dict | None = None,
     """
     conf = _conf(conf)
     ctx = Context(day=day)
-    session = _day_bars(m5, day)
-    if session is None or session.empty:
+    today = _day_bars(m5, day)
+    if today is None or today.empty:
         ctx.action, ctx.why = "skip", ["no bars for the session -- nothing to read"]
+        return ctx
+    # The drive is the *regular session's* drive. Pre-market bars belong to the
+    # overnight range, not to the read of how the 09:30 open behaved; without
+    # this cut, a 10:05 ET snapshot would describe the 04:00 pre-market open.
+    session = today.loc[[t >= open_hm for t in today.index.time]]
+    if session.empty:
+        ctx.action, ctx.why = "skip", ["the regular session has not opened yet"]
         return ctx
 
     ctx.drive = opening_drive(session, int(conf["drive_minutes"]))
