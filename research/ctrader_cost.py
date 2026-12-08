@@ -24,7 +24,7 @@ import argparse
 import json
 import statistics
 import urllib.request
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import cost_model
@@ -109,6 +109,12 @@ def build(level: float | None, points: float, measured: dict) -> dict:
             cost_model.cost_in_r(chosen, FLOOR_PCT), 5),
         "etf_reference": {"round_trip_bps": ETF_BPS,
                           "cost_in_r_at_floor": round(cost_model.cost_in_r(ETF_BPS, FLOOR_PCT), 5)},
+        # H2's stress figure: the same trade with every cost doubled. A spread-only
+        # instrument doubles to two points, which is what a bad print or a wider
+        # session actually costs.
+        "doubled_cost": {"round_trip_bps": None if chosen is None else round(chosen * 2, 4),
+                         "cost_in_r_at_floor": None if chosen is None else round(
+                             cost_model.cost_in_r(chosen * 2, FLOOR_PCT), 5)},
         "floor_pct": FLOOR_PCT,
         "sources": {"spread": PUBLISHED, "commission_free": COMMISSION_FREE},
     }
@@ -137,6 +143,9 @@ def render(res: dict) -> str:
             f"**{res['cost_in_r_at_floor']:.4f} R**.",
             f"* The measured ETF figure was {res['etf_reference']['round_trip_bps']:.0f} bps, "
             f"or **{res['etf_reference']['cost_in_r_at_floor']:.4f} R** per trade at the same "
+            "floor.",
+            f"* Doubled-cost stress: **{res['doubled_cost']['round_trip_bps']:.2f} bps**, "
+            f"or **{res['doubled_cost']['cost_in_r_at_floor']:.4f} R** per trade at the same "
             "floor.",
             f"* Basis: {res['bps_basis']}.",
             "",
