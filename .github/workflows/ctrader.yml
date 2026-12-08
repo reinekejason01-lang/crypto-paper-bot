@@ -1,0 +1,77 @@
+name: ctrader-us100
+
+# One job per window. A GitHub job is capped at 240 minutes, so the New York
+# window (09:30-13:00 ET, 210 minutes) and the Asian window (19:00-22:00 ET, 180
+# minutes) each get their own short job rather than one process spanning the
+# sixteen hours between them. State is committed at the end of every job, so the
+# two windows share one account and one drawdown record without sharing a process.
+#
+# The cron lines are UTC and are deliberately ahead of the window: a scheduled
+# workflow is best-effort and 5-20 minutes late, so the job starts early and the
+# lane waits for its own open. Two lines per window cover standard and daylight
+# time; the one that is wrong for the season finds the window closed or already
+# over and exits in seconds.
+#
+#   14:20 UTC = 09:20 ET (EST)      13:20 UTC = 09:20 ET (EDT)
+#   23:55 UTC = 18:55 ET (EST)      22:55 UTC = 18:55 ET (EDT)
+on:
+  schedule:
+    - cron: "20 14 * * 1-5"
+    - cron: "20 13 * * 1-5"
+    - cron: "55 23 * * 0-4"
+    - cron: "55 22 * * 0-4"
+  workflow_dispatch:
+    inputs:
+      session:
+        description: "ny, asian, both or none"
+        default: "both"
+
+concurrency:
+  group: ctrader-${{ matrix.session }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  session:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        session: [ny, asian]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # Demo only. The transport refuses any host but demo.ctraderapi.com and any
+      # account but 5385798, and no credential is ever written to the workspace.
+      - name: Run the window
+        env:
+          CTRADER_CLIENT_ID: ${{ secrets.CTRADER_CLIENT_ID }}
+          CTRADER_CLIENT_SECRET: ${{ secrets.CTRADER_CLIENT_SECRET }}
+          CTRADER_REFRESH_TOKEN: ${{ secrets.CTRADER_REFRESH_TOKEN }}
+        run: python ctrader_lane.py --session ${{ matrix.session }} --source auto
+
+      - name: Save state, logs and the paper record
+        if: always()
+        run: |
+          mkdir -p state logs paper
+          git config user.name "crypto-paper-bot"
+          git config user.email "crypto-paper-bot@users.noreply.github.com"
+          git add state logs paper
+          if git diff --cached --quiet; then
+            echo "no state change"
+            exit 0
+          fi
+          git commit -m "ctrader ${{ matrix.session }}: $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3 4; do
+            git pull --rebase --autostash && git push && break || sleep 8
+          done
