@@ -1,6 +1,6 @@
 # What US100 costs per trade, at the 0.25% floor
 
-Generated 2026-12-08T06:37:31+00:00.
+Generated 2026-12-08T07:27:04+00:00.
 
 ## The answer
 
@@ -8,6 +8,7 @@ Generated 2026-12-08T06:37:31+00:00.
 * At an index level of **26,454.18** that is **0.38 bps** of notional per round trip.
 * At the 0.25% stop floor, R is 25 bps of notional, so one trade costs **0.0151 R**.
 * The measured ETF figure was 4 bps, or **0.1600 R** per trade at the same floor.
+* Doubled-cost stress: **0.76 bps**, or **0.0302 R** per trade at the same floor.
 * Basis: published spread, fetched index level.
 
 ## How the number was arrived at

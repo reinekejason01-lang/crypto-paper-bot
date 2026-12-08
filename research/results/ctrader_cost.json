@@ -5,12 +5,16 @@
   "bps_used": 0.378,
   "commission_bps": 0.0,
   "cost_in_r_at_floor": 0.01512,
+  "doubled_cost": {
+    "cost_in_r_at_floor": 0.03024,
+    "round_trip_bps": 0.756
+  },
   "etf_reference": {
     "cost_in_r_at_floor": 0.16,
     "round_trip_bps": 4.0
   },
   "floor_pct": 0.25,
-  "generated": "2026-12-08T06:37:31+00:00",
+  "generated": "2026-12-08T07:27:04+00:00",
   "index_level": 26454.1796875,
   "instrument": "Pepperstone US100 (Nasdaq-100 CFD, demo 5385798)",
   "measured": {

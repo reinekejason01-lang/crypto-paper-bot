@@ -122,3 +122,31 @@ def check_order(equity: float, positions: dict, prices: dict, symbol: str,
         return False, (f"worst-case loss would be {risk_after / equity * 100:.2f}% "
                        f"above the {risk_cap_pct:.0f}% cap")
     return True, ""
+
+
+# --------------------------------------------------------------------------- #
+# The deployment gate the strategy document names in section 12
+# --------------------------------------------------------------------------- #
+
+#: A book below this profit factor does not get deployed, whatever its equity curve.
+MIN_PROFIT_FACTOR = 1.15
+
+
+def profit_factor(pnls) -> float | None:
+    """Gross wins over gross losses from net P&L results.
+
+    ``None`` when there are no losses yet: a book with no losing trade has no
+    meaningful profit factor, and reporting infinity would be a lie told by
+    arithmetic.
+    """
+    wins = sum(float(p) for p in pnls if float(p) > 0)
+    losses = -sum(float(p) for p in pnls if float(p) < 0)
+    if losses <= 0:
+        return None
+    return wins / losses
+
+
+def profit_factor_ok(pnls, minimum: float = MIN_PROFIT_FACTOR) -> tuple[bool, float | None]:
+    """(clears the gate, profit factor). No losses recorded is not a pass."""
+    pf = profit_factor(pnls)
+    return (pf is not None and pf >= float(minimum)), pf
