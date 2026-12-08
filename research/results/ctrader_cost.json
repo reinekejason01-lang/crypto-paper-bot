@@ -1,0 +1,37 @@
+{
+  "bps_basis": "published spread, fetched index level",
+  "bps_measured": null,
+  "bps_published": 0.378,
+  "bps_used": 0.378,
+  "commission_bps": 0.0,
+  "cost_in_r_at_floor": 0.01512,
+  "etf_reference": {
+    "cost_in_r_at_floor": 0.16,
+    "round_trip_bps": 4.0
+  },
+  "floor_pct": 0.25,
+  "generated": "2026-12-08T06:37:31+00:00",
+  "index_level": 26454.1796875,
+  "instrument": "Pepperstone US100 (Nasdaq-100 CFD, demo 5385798)",
+  "measured": {
+    "max_bps": null,
+    "median_bps": null,
+    "median_points": null,
+    "samples": 0
+  },
+  "round_trip_bps": 0.378,
+  "sources": {
+    "commission_free": [
+      "https://pepperstone.com/en/markets/indices/index-fees",
+      "https://eu-assets.contentstack.com/v3/assets/bltd74737b907a31bbb/blta2d7108dd719db16/CostsandCharges_V09.2026.pdf"
+    ],
+    "spread": {
+      "avg_points": 1.0,
+      "min_points": 1.0,
+      "retrieved": "2026-12-08",
+      "source": "https://pepperstone.com/en/markets/indices/index-fees",
+      "symbol": "NAS100"
+    }
+  },
+  "spread_points": 1.0
+}
