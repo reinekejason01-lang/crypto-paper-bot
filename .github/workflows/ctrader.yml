@@ -26,10 +26,6 @@ on:
         description: "ny, asian, both or none"
         default: "both"
 
-concurrency:
-  group: ctrader-${{ matrix.session }}
-  cancel-in-progress: false
-
 permissions:
   contents: write
 
@@ -37,6 +33,11 @@ jobs:
   session:
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    # The matrix only exists inside a job, so the group is declared here: one
+    # window in flight at a time, and the two windows never cancel each other.
+    concurrency:
+      group: ctrader-${{ matrix.session }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
