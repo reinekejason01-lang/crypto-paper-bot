@@ -142,5 +142,56 @@
       "slip_bps": 2.0,
       "spread_bps": 0.0
     }
+  },
+  "nitro_ctrader": {
+    "enabled": true,
+    "mode": "paper",
+    "sessions_mode": "both",
+    "symbol": "US100",
+    "symbol_names": [
+      "US100",
+      "NAS100",
+      "USTEC",
+      "US100.cash",
+      "NAS100.cash"
+    ],
+    "initial_equity": 50000.0,
+    "risk_per_trade_pct": 1.0,
+    "max_position_pct": 400.0,
+    "max_notional_usd": 200000.0,
+    "max_exposure_pct": 400.0,
+    "measured_net_edge_bps": 0.4,
+    "max_spread_bps": 3.0,
+    "no_bias_policy": "SKIP",
+    "entry_style": "DIRECT",
+    "target_r": 1.5,
+    "min_stop_pct": 0.25,
+    "rejection_body": 0.55,
+    "setup_timeframes": [
+      15,
+      30,
+      60
+    ],
+    "costs": {
+      "fee_bps": 0.0,
+      "slip_bps": 0.0,
+      "spread_bps": 0.4
+    },
+    "sessions": {
+      "ny": {
+        "enabled": true,
+        "start": "09:30",
+        "entry_cutoff": "12:00",
+        "flat": "13:00",
+        "max_trades_per_day": 2
+      },
+      "asian": {
+        "enabled": true,
+        "start": "19:00",
+        "entry_cutoff": "22:00",
+        "flat": "22:00",
+        "max_trades_per_day": 2
+      }
+    }
   }
 }
