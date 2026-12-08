@@ -43,8 +43,17 @@ DEFAULTS = {
     "risk_per_trade_pct": 0.75,
     "max_trades_per_day": 2,
     "session": {"start": "09:30", "entry_cutoff": "12:00", "flat": "13:00"},
-    "chop": {"bars": 20, "flip_bars": 30, "wick_ratio": 0.65, "body_ratio": 0.35},
+    "chop": {"bars": 20, "flip_bars": 30, "wick_ratio": 0.65, "body_ratio": 0.35,
+             "wick_mode": "mean_of_ratios", "flip_uses_bars": False},
     "asian_fallback": False,
+    #: Section 11 conformance. Off by default so a lane that has not asked for
+    #: them keeps its exact behaviour; a lane that must follow the document turns
+    #: them on in its own config.
+    "log_pattern_rejects": False,
+    "confluence_tol_bps": 10.0,
+    "confluence_min_rejections": 2,
+    "zone_tol_bps": 10.0,
+    "zone_min_rejections": 2,
 }
 
 #: NYSE holidays by rule (spec section 9 wants data, not a live scrape). The
@@ -394,7 +403,16 @@ def stop_and_target(entry: float, setup: Setup, target_r: float = 1.5) -> dict:
 # --------------------------------------------------------------------------- #
 
 def chop_score(m1: pd.DataFrame, cfg: dict | None = None) -> dict:
-    """Wick share, body share and direction flips over closed 1-minute bars."""
+    """Wick share, body share and direction flips over closed 1-minute bars.
+
+    ``chop.wick_mode`` picks the wick measure. ``mean_of_ratios`` is the legacy
+    lane's mean of each bar's own wick share; ``ratio_of_means`` is the one the
+    strategy document writes down -- mean(high-low-|close-open|) over
+    mean(high-low) for the window. The two disagree when the bars differ in size,
+    which is exactly when the filter matters, so the mode is explicit rather than
+    silently chosen. ``chop.flip_uses_bars`` scores the flip rate over
+    ``flip_bars`` instead of ``bars``.
+    """
     conf = {**DEFAULTS, **(cfg or {})}["chop"]
     n = int(conf["bars"])
     if len(m1) < n:
@@ -404,12 +422,20 @@ def chop_score(m1: pd.DataFrame, cfg: dict | None = None) -> dict:
     rng = (window["high"] - window["low"]).to_numpy(float)
     body = (window["close"] - window["open"]).abs().to_numpy(float)
     live = rng > 0
-    wick_ratio = float(((rng - body)[live] / rng[live]).mean()) if live.any() else 0.0
-    body_ratio = float((body[live] / rng[live]).mean()) if live.any() else 0.0
-    flips = int((np.sign(window["close"] - window["open"]).diff().fillna(0) != 0).sum())
+    if live.any():
+        if str(conf.get("wick_mode") or "mean_of_ratios") == "ratio_of_means":
+            wick_ratio = float((rng - body)[live].sum() / rng[live].sum())
+        else:
+            wick_ratio = float(((rng - body)[live] / rng[live]).mean())
+        body_ratio = float((body[live] / rng[live]).mean())
+    else:
+        wick_ratio = body_ratio = 0.0
+    flips_on = (m1.iloc[-max(int(conf["flip_bars"]), 1):]
+                if conf.get("flip_uses_bars") else window)
+    flips = int((np.sign(flips_on["close"] - flips_on["open"]).diff().fillna(0) != 0).sum())
     reject = wick_ratio > float(conf["wick_ratio"]) and body_ratio < float(conf["body_ratio"])
     return {"reject": reject, "wick_ratio": wick_ratio, "body_ratio": body_ratio,
-            "flip_rate": flips / max(len(window), 1),
+            "flip_rate": flips / max(len(flips_on), 1),
             "why": "choppy 1-minute action" if reject else ""}
 
 
@@ -499,6 +525,12 @@ def calendar_gate(day: date, calendar: dict | None = None) -> dict:
         return {"skip": True, "why": "FOMC day", "unknown": []}
     news = cal.get("red_folder_news")
     if news is None:
+        # A lane may ask for the document's stricter default -- an unexplained
+        # Monday is skipped rather than traded. The lane-agnostic default stays
+        # "unknown is allowed and recorded", which is what the legacy lane pins.
+        if cal.get("require_monday_catalyst") and day.weekday() == 0:
+            return {"skip": True, "why": "Monday with no red-folder news on file",
+                    "unknown": []}
         unknown.append("red-folder news unknown -- allowed to trade")
     elif day.weekday() == 0 and not news.get(day.isoformat()):
         return {"skip": True, "why": "Monday with no red-folder news", "unknown": []}
@@ -519,6 +551,9 @@ class Decision:
     skips: list[dict] = field(default_factory=list)
     chop: dict = field(default_factory=dict)
     calendar: dict = field(default_factory=dict)
+    #: The trigger level of each trading setup, keyed by its setup id. Kept off
+    #: the trade record itself so the shape of a pinned decision does not move.
+    levels: dict = field(default_factory=dict)
 
     def skip(self, code: str, why: str, **extra) -> None:
         self.skips.append({"code": code, "why": why, **extra})
@@ -601,6 +636,31 @@ def walk_exit(m1: pd.DataFrame, entry_at: pd.Timestamp, side: str, entry: float,
     return {"exit_at": after.index[-1], "exit": float(last["close"]), "why": "session end"}
 
 
+def pattern_reject(pair: pd.DataFrame) -> str | None:
+    """Why a looked-at C1/C2 pair is not a valid CRT, in the document's words.
+
+    B4 is a close outside the range (a breakout, not a sweep); B5 is a candle
+    that swept both extremes, or a swept side whose other extreme was not left
+    inside C1. Anything this cannot explain returns None rather than a guess.
+    """
+    if pair is None or len(pair) < 2:
+        return None
+    c1, c2 = pair.iloc[-2], pair.iloc[-1]
+    low, high = float(c1["low"]), float(c1["high"])
+    close = float(c2["close"])
+    swept_low = float(c2["low"]) <= low
+    swept_high = float(c2["high"]) >= high
+    if swept_low and swept_high:
+        return "B5: candle 2 swept both extremes"
+    if close > high or close < low:
+        return "B4: candle 2 closed outside candle 1's range"
+    if not (swept_low or swept_high):
+        return "no sweep of candle 1"
+    if swept_low:
+        return "B5: candle 2 swept candle 1's low and its high was not inside"
+    return "B5: candle 2 swept candle 1's high and its low was not inside"
+
+
 def plan_session(m1: pd.DataFrame, h1: pd.DataFrame, day: date, cfg: dict | None = None,
                  calendar: dict | None = None) -> Decision:
     """Everything the session decided, trades and refusals alike.
@@ -653,6 +713,16 @@ def plan_session(m1: pd.DataFrame, h1: pd.DataFrame, day: date, cfg: dict | None
             pair = bars.iloc[i - 2:i]
             setup = crt(pair)
             if setup is None:
+                # A pair that was looked at and rejected is a skip with a reason,
+                # not silence: B4/B5 are the document's two invalid patterns and
+                # tuning without them is impossible. Off unless asked for, so a
+                # lane that has not opted in sees exactly the skips it saw before.
+                if conf.get("log_pattern_rejects"):
+                    why = pattern_reject(pair)
+                    if why:
+                        span = bars.index[i] - bars.index[i - 1]
+                        d.skip("pattern", why, tf=tf, c3_start=str(bars.index[i]),
+                               c3_end=str(bars.index[i] + span))
                 continue
             if setup.c3_start < start or setup.c3_end > cutoff:
                 d.skip("session", "candle 3 falls outside the entry window",
@@ -734,6 +804,7 @@ def plan_session(m1: pd.DataFrame, h1: pd.DataFrame, day: date, cfg: dict | None
             continue
         out = walk_exit(session, entry_at, setup.side, entry, geom["stop"],
                         geom["target"], flat)
+        d.levels[setup.key()] = float(setup.level)
         d.trades.append({
             "setup": setup.key(), "side": setup.side, "tf": setup.timeframe,
             "c3": str(setup.c3_start), "entry_at": entry_at, "entry": entry,
@@ -743,3 +814,106 @@ def plan_session(m1: pd.DataFrame, h1: pd.DataFrame, day: date, cfg: dict | None
         })
         taken += 1
     return d
+
+
+# --------------------------------------------------------------------------- #
+# section 11 / 12: confluence, and zones that have already rejected price
+# --------------------------------------------------------------------------- #
+
+def _recent_h1(h1: pd.DataFrame, at: pd.Timestamp, lookback: int = 240) -> pd.DataFrame:
+    """Closed hourly bars up to `at`, optionally cut to the last `lookback`."""
+    done = h1.loc[h1.index + pd.Timedelta(hours=1) <= at]
+    if lookback:
+        return done.iloc[-int(lookback):]
+    return done
+
+
+def zone_levels(h1: pd.DataFrame, at: pd.Timestamp, k: int = 2) -> list[float]:
+    """The 1H levels a trade could be trading into.
+
+    Live pivots plus the last closed hourly bar's own high and low -- the two
+    prices the document calls the nearest liquidity pocket. Reads only bars that
+    had already closed at `at`.
+    """
+    done = _recent_h1(h1, at, 0)
+    if len(done) < 2 * k + 1:
+        return []
+    levels = [p.price for p in pivots(done, k) if p.confirmed_at <= at]
+    last = done.iloc[-1]
+    levels += [float(last["high"]), float(last["low"])]
+    return sorted({round(float(v), 6) for v in levels})
+
+
+def rejections_at(h1: pd.DataFrame, level: float, at: pd.Timestamp,
+                  tol_bps: float = 10.0, lookback: int = 240) -> int:
+    """How many closed 1H bars swept `level` and rejected back inside it.
+
+    This is the document's "repeated rejection", measured rather than guessed:
+    a wick through the level whose close came back on the other side. A bar that
+    traded through both sides is not a rejection and is not counted.
+    """
+    done = _recent_h1(h1, at, lookback)
+    if done.empty or level is None:
+        return 0
+    level = float(level)
+    tol = abs(level) * float(tol_bps) / 10_000.0
+    count = 0
+    for _, bar in done.iterrows():
+        high, low = float(bar["high"]), float(bar["low"])
+        close, open_ = float(bar["close"]), float(bar["open"])
+        # Wicked through the level and closed back on the side it came from.
+        # A bar that opened on one side and closed on the other is a break, and
+        # fails both tests below without needing a special case.
+        if low < level and close >= level - tol and open_ >= level - tol:
+            count += 1
+        elif high > level and close <= level + tol and open_ <= level + tol:
+            count += 1
+    return count
+
+
+def confluence(level: float, side: str, h1: pd.DataFrame, at: pd.Timestamp,
+               cfg: dict | None = None) -> dict:
+    """The document's A+ grade for one setup. `side` is accepted for logging.
+
+    A+ when the trigger level is also a live 1H level, or when that level has
+    already rejected price `confluence_min_rejections` times. Everything else is
+    B. This grades a trade the rules already produced; it cannot create one.
+    """
+    conf = {**DEFAULTS, **(cfg or {})}
+    tol_bps = float(conf.get("confluence_tol_bps") or 10.0)
+    min_rej = int(conf.get("confluence_min_rejections") or 2)
+    level = float(level)
+    tol = abs(level) * tol_bps / 10_000.0
+    why: list[str] = []
+    if any(abs(zone - level) <= tol for zone in zone_levels(h1, at, int(conf["pivot_k"]))):
+        why.append("at a 1h level")
+    rejections = rejections_at(h1, level, at, tol_bps)
+    if rejections >= min_rej:
+        why.append(f"rejected {rejections}x")
+    return {"grade": "A+" if why else "B", "why": ", ".join(why),
+            "rejections": rejections, "side": side}
+
+
+def into_rejected_zone(entry: float, target: float, side: str, h1: pd.DataFrame,
+                       at: pd.Timestamp, cfg: dict | None = None) -> dict:
+    """Whether the path to the target runs into a 1H zone that already rejected.
+
+    The document's section 11 rule: never take a trade INTO a zone that has
+    already rejected price repeatedly. The zone has to sit between the entry and
+    the target, on the side the trade is going, and has to have rejected at least
+    `zone_min_rejections` times.
+    """
+    conf = {**DEFAULTS, **(cfg or {})}
+    tol_bps = float(conf.get("zone_tol_bps") or 10.0)
+    min_rej = int(conf.get("zone_min_rejections") or 2)
+    entry, target = float(entry), float(target)
+    low, high = (entry, target) if target >= entry else (target, entry)
+    k = int(conf["pivot_k"])
+    for zone in zone_levels(h1, at, k):
+        if not (low - 1e-9 <= zone <= high + 1e-9):
+            continue
+        hits = rejections_at(h1, zone, at, tol_bps)
+        if hits >= min_rej:
+            return {"blocked": True, "level": zone, "rejections": hits,
+                    "why": f"into a 1h zone at {zone:.2f} that rejected price {hits}x"}
+    return {"blocked": False, "level": None, "rejections": 0, "why": ""}
