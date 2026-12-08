@@ -50,3 +50,36 @@ def costs_for(round_trip_bps: float) -> Costs:
 
 def default_costs() -> Costs:
     return costs_for(DEFAULT_ROUND_TRIP_BPS)
+
+
+# --------------------------------------------------------------------------- #
+# US100 on Pepperstone: spread only, so the cost is the quote
+# --------------------------------------------------------------------------- #
+
+#: The stop floor the comparison is quoted at, in percent of notional.
+US100_RISK_FLOOR_PCT = 0.25
+
+
+def spread_bps(bid: float, ask: float) -> float:
+    """The round-trip cost of a spread-only instrument, in bps of price.
+
+    A CFD pays the spread once per round trip (in on the ask, out on the bid), so
+    the quoted spread *is* the round-trip cost. No commission term: Pepperstone
+    does not charge one on index CFDs.
+    """
+    bid, ask = float(bid), float(ask)
+    if bid <= 0 or ask <= 0:
+        raise ValueError(f"not a quote: bid {bid!r} ask {ask!r}")
+    return (ask - bid) / bid * 10_000.0
+
+
+def cost_in_r(round_trip_bps: float, risk_pct: float = US100_RISK_FLOOR_PCT) -> float:
+    """The cost of one trade as a fraction of the R it is risking.
+
+    R is ``risk_pct`` of notional, so a cost of ``bps`` of notional is
+    ``bps / (risk_pct * 100)`` R. At the 0.25% floor that is bps / 25: the 4 bps
+    ETF cost is 0.16R, and US100's ~0.4 bps spread is ~0.016R.
+    """
+    if float(risk_pct) <= 0:
+        raise ValueError("risk_pct must be positive")
+    return float(round_trip_bps) / (float(risk_pct) * 100.0)
