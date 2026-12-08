@@ -487,7 +487,9 @@ def calendar_gate(day: date, calendar: dict | None = None) -> dict:
     label = holidays.get(day) or holidays.get(day.isoformat())
     if label:
         return {"skip": True, "why": f"{label}", "unknown": []}
-    if day.weekday() >= 5:
+    # The Sunday futures open is a real session for the overnight window, so a
+    # caller may ask for it explicitly. The default is unchanged: weekends skip.
+    if day.weekday() >= 5 and not cal.get("allow_weekend"):
         return {"skip": True, "why": "weekend", "unknown": []}
     fomc = set(cal.get("fomc") or [])
     unknown = []
