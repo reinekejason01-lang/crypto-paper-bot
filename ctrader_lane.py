@@ -88,6 +88,20 @@ DEFAULTS = {
     "chop": {"bars": 20, "flip_bars": 30, "wick_ratio": 0.65, "body_ratio": 0.35},
     "costs": {"fee_bps": 0.0, "slip_bps": 0.0, "spread_bps": 0.4},
     "sessions": SESSIONS,
+    # -- conformance to the strategy document, section 11 and 12. Off here so a
+    # lane that has not asked still behaves exactly as before; the shipped
+    # nitro_ctrader block turns them on. --
+    "log_pattern_rejects": False,      # H4: log B4/B5 rejections
+    "rejected_zone_rule": False,       # G3: no trade into a level that rejected twice
+    "second_entry_requires_aplus": False,   # E2
+    "no_bias_risk_multiplier": 1.0,    # A13: reduced grade when bias is NONE
+    "max_drawdown_r": 0.0,             # H1: 0 disables, the document says 15R
+    "slippage_window": 50,             # H3
+    "slippage_tol_bps": 2.0,           # H3
+    "require_monday_catalyst": False,  # F5
+    "flag_newless_week": False,        # F8
+    "confluence_tol_bps": 10.0,        # G4
+    "zone_min_rejections": 2,         # G3
 }
 
 
@@ -145,6 +159,9 @@ def rules_conf(conf: dict, session: str) -> dict:
         "min_stop_pct": conf["min_stop_pct"],
         "max_trades_per_day": int(block["max_trades_per_day"]),
         "chop": conf["chop"],
+        "log_pattern_rejects": bool(conf.get("log_pattern_rejects")),
+        "confluence_tol_bps": float(conf.get("confluence_tol_bps") or 10.0),
+        "zone_min_rejections": int(conf.get("zone_min_rejections") or 2),
         "session": {"start": block["start"], "entry_cutoff": block["entry_cutoff"],
                     "flat": block["flat"]},
     }
@@ -404,16 +421,22 @@ def poll_once(cfg: dict | None, session: str, now: datetime | None = None,
     rec = session_state(state, session, day)
     start, cutoff, flat = session_times(conf, session, day)
 
-    gate = session_gate(session, day, _calendar())
+    gate = session_gate(session, day, _calendar_for(session, conf))
     if gate["skip"]:
         return _stand_down(conf, state, rec, session, gate["why"], log, write)
 
     if now < start:
         rec["line"] = f"CTRADER waiting for the {session} window at {start:%H:%M} ET"
+        state["last_line"] = rec["line"]
         if write:
             save(state)
         return state
     if now >= flat:
+        # E5: the bell closes the book, not the next day's reset. Anything still
+        # open is flattened at the last closed price (or the broker's own fill in
+        # demo mode) and journalled as a session-end exit, so a position can
+        # never be silently forgotten between windows.
+        _flatten_open(conf, state, rec, session, feed, now, log)
         return _stand_down(conf, state, rec, session, "session over", log, write)
     late = (now - start).total_seconds()
     if late > 300 and not rec.get("started"):
@@ -447,7 +470,8 @@ def poll_once(cfg: dict | None, session: str, now: datetime | None = None,
     if session_bars.empty:
         return _stand_down(conf, state, rec, session, "no bars in the window yet", log, write)
 
-    plan = nitro.plan_session(session_bars, h1, day, rules, calendar=_calendar_for(session))
+    plan = nitro.plan_session(session_bars, h1, day, rules,
+                              calendar=_calendar_for(session, conf))
     eng = _engine(cfg, state, rec, conf, day)
     skipped = [s["code"] for s in plan.skips]
     _log_skips(plan, session, conf, now)
@@ -458,7 +482,31 @@ def poll_once(cfg: dict | None, session: str, now: datetime | None = None,
             continue
         if trade["entry_at"].to_pydatetime() > now:
             continue                     # the fill bar has not closed yet
-        risk_usd = float(state["equity"]) * float(eng.effective_risk_pct) / 100.0
+        grade = _grade(trade, h1, rules, conf, plan.levels.get(trade["setup"]))
+        if grade.get("blocked"):
+            skipped.append("into rejected zone")
+            rec["done"].append(key)
+            if log:
+                log(f"CTRADER {session} refused {trade['side']} {key}: {grade['why']}")
+            continue
+        # The engine already refuses a second entry per market per session, so
+        # this guard cannot fire today; it is what makes E2 true on the day the
+        # cap is raised, rather than a comment promising it.
+        taken_today = int(rec["trades"]) + len(rec["open"])
+        if (bool(conf.get("second_entry_requires_aplus")) and taken_today >= 1
+                and grade["grade"] != "A+"):
+            skipped.append("second entry needs A+")
+            rec["done"].append(key)
+            if log:
+                log(f"CTRADER {session} refused {key}: a second entry needs A+ confluence "
+                    f"(this one is {grade['grade']})")
+            continue
+        risk_pct = float(eng.effective_risk_pct)
+        if grade["grade"] == "B" and conf["no_bias_policy"] == "FIRST_ANY_DIRECTION":
+            # A13: a setup taken with no bias behind it is a reduced-grade trade,
+            # so it is sized down rather than treated as equal to an A+ one.
+            risk_pct *= float(conf.get("no_bias_risk_multiplier") or 1.0)
+        risk_usd = float(state["equity"]) * risk_pct / 100.0
         size = orders.size_volume(risk_usd, trade["entry"], trade["stop"],
                                   symbol or _paper_symbol(conf))
         if not size["ok"]:
@@ -485,7 +533,7 @@ def poll_once(cfg: dict | None, session: str, now: datetime | None = None,
             if log:
                 log(f"CTRADER {session} refused: {reason}")
             continue
-        eng.note_entry(conf["symbol"], risk_pct=eng.effective_risk_pct,
+        eng.note_entry(conf["symbol"], risk_pct=risk_pct,
                        notional=notional, side=trade["side"])
         placed = None
         if conf["mode"] == "demo" and symbol is not None and hasattr(feed, "transport"):
@@ -504,13 +552,17 @@ def poll_once(cfg: dict | None, session: str, now: datetime | None = None,
                             "volume": size["volume"],
                             "notional": round(notional, 2),
                             "risk_usd": round(size["units"] * trade["risk"], 2),
+                            "grade": grade["grade"], "grade_why": grade["why"],
+                            "level": plan.levels.get(key, trade["entry"]),
                             "position_id": (placed or {}).get("position_id"),
                             "fill": (placed or {}).get("price") or trade["entry"]}
         if log:
+            # G4: the non-confluent version is identifiable from the line alone.
             log(f"CTRADER {conf['mode'].upper()} OPEN {session} {trade['side']} "
                 f"{trade['tf']}m @ {trade['entry']:.2f} stop {trade['stop']:.2f} "
                 f"target {trade['target']:.2f} {size['units']:.2f} units "
-                f"(${risk_usd:,.0f} risk)")
+                f"(${risk_usd:,.0f} risk) grade {grade['grade']}"
+                + (f" ({grade['why']})" if grade["why"] else ""))
 
     for key, pos in list(rec["open"].items()):
         match = next((t for t in plan.trades if t["setup"] == key), None)
@@ -524,6 +576,7 @@ def poll_once(cfg: dict | None, session: str, now: datetime | None = None,
         broker_closed = None
         if conf["mode"] == "demo" and hasattr(feed, "transport") and pos.get("position_id"):
             broker_closed = _close_on_demo(feed.transport, pos, log=log)
+            _track_slippage(state, pos, conf)
             if broker_closed is not None:
                 _check_size_against_broker(pos, broker_closed, exit_px, state, log)
                 pnl = broker_closed
@@ -550,6 +603,27 @@ def poll_once(cfg: dict | None, session: str, now: datetime | None = None,
     if dd > guard.KILL_DRAWDOWN_PCT and not state.get("kill_switch_tripped"):
         state["kill_switch_tripped"] = True
         state["halted_reason"] = f"ctrader lane drawdown {dd:.2f}%"
+
+    # H1: the document's stop-and-diagnose limit is expressed in R, not percent.
+    # R here is one trade's risk at the current setting, so 15R means "fifteen
+    # losses in a row" and is comparable across a risk change.
+    risk_ref = float(state.get("risk_ref_usd") or 0.0)
+    if risk_ref <= 0:
+        risk_ref = float(state["initial_equity"]) * float(conf["risk_per_trade_pct"]) / 100.0
+        state["risk_ref_usd"] = round(risk_ref, 2)
+    dd_usd = max(0.0, float(state["peak"]) - float(state["equity"]))
+    state["drawdown_r"] = round(dd_usd / risk_ref, 3) if risk_ref > 0 else 0.0
+    limit_r = float(conf.get("max_drawdown_r") or 0.0)
+    if limit_r > 0 and state["drawdown_r"] > limit_r and not state.get("kill_switch_tripped"):
+        state["kill_switch_tripped"] = True
+        state["halted_reason"] = (
+            f"drawdown {state['drawdown_r']:.1f}R is past the {limit_r:.0f}R "
+            "stop-and-diagnose limit")
+        if log:
+            log("CTRADER " + state["halted_reason"])
+
+    _check_slippage_drift(state, conf, log)
+    _flag_newless_week(session, day, rec, conf, log)
 
     rec["line"] = _line(conf, state, rec, plan.bias.get("state", "NONE"), skipped, feed)
     state["last_line"] = rec["line"]
@@ -618,6 +692,114 @@ def _check_size_against_broker(pos: dict, broker_pnl: float, exit_px: float,
             log("CTRADER " + state["halted_reason"])
 
 
+def _grade(trade: dict, h1, rules: dict, conf: dict, level: float | None = None) -> dict:
+    """Section 11's two checks on one planned trade, as a single verdict.
+
+    ``grade`` is the A+/B confluence rating that goes on the line and into the
+    journal; ``blocked`` is the order-block rule -- the trade's path to its own
+    target running into a 1H level that has already rejected price repeatedly.
+    Both are reads of closed hourly bars and neither can create a trade.
+    """
+    trigger = float(level if level is not None else trade["entry"])
+    out = nitro.confluence(trigger, trade["side"], h1, trade["entry_at"], rules)
+    out["blocked"] = False
+    if bool(conf.get("rejected_zone_rule")):
+        zone = nitro.into_rejected_zone(trade["entry"], trade["target"], trade["side"],
+                                        h1, trade["entry_at"], rules)
+        if zone["blocked"]:
+            out["blocked"] = True
+            out["why"] = zone["why"]
+            out["zone"] = zone["level"]
+    return out
+
+
+def _track_slippage(state: dict, pos: dict, conf: dict) -> None:
+    """Record how far the broker's fill sat from the price the rules assumed."""
+    entry = float(pos["entry"])
+    fill = float(pos.get("fill") or entry)
+    if entry <= 0:
+        return
+    bps = (fill - entry) / entry * 10_000.0 * (1.0 if pos["side"] == "long" else -1.0)
+    window = int(conf.get("slippage_window") or 50)
+    track = [float(v) for v in (state.get("slippage_bps") or [])][-window:]
+    track.append(round(bps, 4))
+    state["slippage_bps"] = track
+
+
+def _check_slippage_drift(state: dict, conf: dict, log=None) -> None:
+    """H3: fifty demo fills that cost more than modelled is a stop, not a note."""
+    window = int(conf.get("slippage_window") or 50)
+    track = [float(v) for v in (state.get("slippage_bps") or [])]
+    if len(track) < window:
+        return
+    drift = statistics.fmean(track[-window:])
+    state["slippage_mean_bps"] = round(drift, 4)
+    modelled = float((conf.get("costs") or {}).get("slip_bps") or 0.0)
+    if drift > modelled + float(conf.get("slippage_tol_bps") or 2.0) \
+            and not state.get("kill_switch_tripped"):
+        state["kill_switch_tripped"] = True
+        state["halted_reason"] = (
+            f"slippage {drift:.2f} bps over the last {window} demo fills against "
+            f"{modelled:.2f} bps modelled -- stop and diagnose")
+        if log:
+            log("CTRADER " + state["halted_reason"])
+
+
+def _flag_newless_week(session: str, day: date, rec: dict, conf: dict, log=None) -> None:
+    """F8: a week with no red-folder news is flagged as a chop week, once."""
+    if not bool(conf.get("flag_newless_week")) or rec.get("news_flag"):
+        return
+    rec["news_flag"] = True
+    cal = _calendar()
+    news = cal.get("red_folder_news") or {}
+    week = [date.fromordinal(day.toordinal() - day.weekday() + i) for i in range(5)]
+    if any(news.get(d.isoformat()) for d in week):
+        return
+    rec["no_news_week"] = True
+    if log:
+        log(f"CTRADER {session} week has no red-folder news on file: expect chop "
+            "(a documented expectation, not a filter)")
+
+
+def _flatten_open(conf: dict, state: dict, rec: dict, session: str, feed,
+                  now: datetime, log=None) -> None:
+    """Close every position still open when the window ends. Costs are charged."""
+    if not rec.get("open"):
+        return
+    last_px = None
+    if feed is not None:
+        try:
+            m1, _h1 = feed.frames(now)
+            if len(m1):
+                last_px = float(m1["close"].iloc[-1])
+        except Exception:
+            last_px = None
+    costs = execution.Costs(**conf["costs"])
+    for key, pos in list(rec["open"].items()):
+        exit_px = float(last_px if last_px is not None else pos["entry"])
+        side = 1.0 if pos["side"] == "long" else -1.0
+        units = float(pos.get("units") or 0.0)
+        pnl = (exit_px - float(pos["entry"])) * units * side
+        pnl -= costs.round_trip_cost(abs(float(pos["entry"]) * units))
+        if conf["mode"] == "demo" and hasattr(feed, "transport") and pos.get("position_id"):
+            closed = _close_on_demo(feed.transport, pos, log=log)
+            _track_slippage(state, pos, conf)
+            if closed is not None:
+                pnl = closed
+        pnl = round(pnl, 2)
+        state["equity"] = round(float(state["equity"]) + pnl, 2)
+        rec["trades"] = int(rec.get("trades") or 0) + 1
+        if pnl > 0:
+            rec["wins"] = int(rec.get("wins") or 0) + 1
+        rec["deal_pnl"] = round(float(rec.get("deal_pnl") or 0.0) + pnl, 2)
+        rec["open"].pop(key, None)
+        rec["done"].append(key)
+        _journal(now.date(), {**pos, "exit": exit_px, "why": "session end", "net": pnl})
+        if log:
+            log(f"CTRADER {conf['mode'].upper()} FLAT {session} {pos['side']} "
+                f"@ {exit_px:.2f} net ${pnl:+,.2f}")
+
+
 def _stand_down(conf: dict, state: dict, rec: dict, session: str, why: str,
                 log, write: bool) -> dict:
     rec["line"] = f"CTRADER {session} {why}"
@@ -636,11 +818,13 @@ def _calendar() -> dict:
         return {}
 
 
-def _calendar_for(session: str) -> dict:
-    """The Asian window asks the calendar to allow the Sunday futures open."""
+def _calendar_for(session: str, conf: dict | None = None) -> dict:
+    """The window's calendar: Sunday open for the Asian one, Monday rule opted in."""
     cal = _calendar()
     if session != "ny":
         cal = {**cal, "allow_weekend": True}
+    if (conf or {}).get("require_monday_catalyst"):
+        cal = {**cal, "require_monday_catalyst": True}
     return cal
 
 
@@ -672,10 +856,20 @@ def _line(conf: dict, state: dict, rec: dict, bias: str, skipped: list[str], fee
     return " | ".join(bits)
 
 
-def _journal(day: date, trade: dict) -> None:
+def _journal(day: date, trade: dict) -> bool:
+    """Append one closed trade, keyed so a re-run of the same setup cannot double it."""
     p = Path(JOURNAL_PATH)
     p.parent.mkdir(parents=True, exist_ok=True)
+    key = str(trade.get("setup") or "")
+    if key and p.exists():
+        for line in p.read_text().splitlines():
+            try:
+                if json.loads(line).get("setup") == key:
+                    return False
+            except ValueError:
+                continue
     rec = {"day": day.isoformat(), "session": trade.get("session"), "symbol": "US100",
+           "setup": key, "grade": trade.get("grade"), "level": trade.get("level", trade.get("entry")),
            "side": trade["side"], "tf": trade.get("tf"), "entry_at": str(trade.get("entry_at")),
            "entry": round(float(trade["entry"]), 4), "stop": round(float(trade["stop"]), 4),
            "target": round(float(trade["target"]), 4), "exit": round(float(trade["exit"]), 4),
@@ -684,6 +878,7 @@ def _journal(day: date, trade: dict) -> None:
            "position_id": trade.get("position_id")}
     with open(p, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(rec) + "\n")
+    return True
 
 
 def _log_spread(day: date, session: str, quote: dict | None, conf: dict, rec: dict,
@@ -725,10 +920,14 @@ def _log_skips(plan: nitro.Decision, session: str, conf: dict, now: datetime) ->
     seen = _skip_keys()
     records = []
     for skip in plan.skips:
-        if "c3_start" not in skip:
-            continue
-        key = "|".join([plan.day.isoformat(), session, str(skip.get("tf")),
-                        str(skip.get("side")), str(skip.get("c3_start")), str(skip.get("code"))])
+        # Every refusal is recorded, with or without a candle-3 window: a day-level
+        # skip (no bias, calendar, pattern) is still a reason a trade did not happen.
+        if "c3_start" in skip:
+            key = "|".join([plan.day.isoformat(), session, str(skip.get("tf")),
+                            str(skip.get("side")), str(skip.get("c3_start")),
+                            str(skip.get("code"))])
+        else:
+            key = "|".join([plan.day.isoformat(), session, "day", str(skip.get("code"))])
         if key in seen:
             continue
         records.append({"key": key, "logged_at": now.isoformat(timespec="seconds"),
