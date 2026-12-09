@@ -446,17 +446,33 @@ def _log_skips(plan: nitro.Decision, symbol: str, conf: dict, seen: set[str],
     return written
 
 
+def _bot_line(old: list[str]) -> str:
+    """The bot's own line: every segment before the lane's first NITRO one.
+
+    The lane's segment text itself contains " | ", so stripping only a trailing
+    match left earlier copies in place and the line grew on every run. Keep the
+    segments to the left of the first NITRO segment and drop the rest.
+    """
+    if old:
+        kept: list[str] = []
+        for seg in old[-1].split("|"):
+            if seg.strip().upper().startswith("NITRO"):
+                break
+            kept.append(seg.strip())
+        base = " | ".join(seg for seg in kept if seg)
+        if base:
+            return base
+    return f"{_now_et():%Y-%m-%d} | paper"
+
+
 def _write_line(text: str) -> None:
-    import re
     if not text:
         return
     p = Path(SUMMARY_PATH)
     p.parent.mkdir(parents=True, exist_ok=True)
-    old = p.read_text().strip().splitlines() if p.exists() else []
-    base = re.sub(r"\s*\|\s*NITRO[^|]*$", "", old[-1]).rstrip() if old else \
-        f"{_now_et():%Y-%m-%d} | paper"
+    old = [ln for ln in p.read_text().strip().splitlines() if ln.strip()] if p.exists() else []
     tmp = p.with_suffix(".tmp")
-    tmp.write_text(f"{base} | {text}\n")
+    tmp.write_text(f"{_bot_line(old)} | {text}\n")
     tmp.replace(p)
 
 
