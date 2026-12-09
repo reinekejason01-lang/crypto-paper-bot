@@ -1,18 +1,28 @@
 name: nitro-crt
 
-# One job per session. The cron starts the job ~10 minutes before the New York
-# open and the job then runs its own loop until the 13:00 ET cutoff -- a 1-minute
-# entry cannot be served by cron alone, because scheduled workflows are
-# best-effort and routinely 5-20 minutes late.
+# One job per session. The cron starts the job before the New York open and the
+# job then runs its own loop until the 13:00 ET cutoff -- a 1-minute entry
+# cannot be served by cron alone, because scheduled workflows are best-effort
+# and routinely 5-20 minutes late. The earlier start buys back that lateness:
+# the lane idles until 09:30 ET, and still stands down if it wakes more than
+# five minutes after an open it has not already seen.
 #
-# 14:20 UTC is 09:20 ET while the US is on standard time (until 14 March 2027,
-# past the end of this paper run). Do not add the 13:20 UTC line back for summer:
-# from 09:20 ET the loop must run until 13:00 ET, which is 4h42m and would be cut
-# off by the 240-minute job cap with a position still open. In summer use 13:20
-# UTC *instead*, not as well.
+# 14:05 UTC is 09:05 ET while the US is on standard time (until 14 March 2027,
+# past the end of this paper run). It was 14:20 UTC: 15 minutes earlier absorbs
+# 30 minutes of cron delay instead of 15.
+#
+# The 240-minute cap is the limit on how early it can go, not taste. From 14:05
+# the loop reaches the 13:00 ET cutoff (18:00 UTC) after 235 minutes, 237 with
+# its two-minute tail, leaving about three of the 240 minutes for checkout, pip
+# install and the state commit. A 13:50 start would need 252 minutes and would
+# be killed at 12:50 ET with a position still open.
+#
+# Summer is a separate problem: in EDT 14:05 UTC is 10:05 ET and the lane stands
+# down. The summer line is 13:05 UTC, which needs 297 minutes, so the cap must
+# rise to 300 before March 2027. Use one line or the other, never both.
 on:
   schedule:
-    - cron: "20 14 * * 1-5"
+    - cron: "5 14 * * 1-5"
   workflow_dispatch: {}      # lets Jason start a session by hand
 
 # Never two sessions at once.
@@ -26,7 +36,7 @@ permissions:
 jobs:
   session:
     runs-on: ubuntu-latest
-    timeout-minutes: 240          # the loop ends by 13:02 ET, well inside the cap
+    timeout-minutes: 240          # the loop ends by 13:02 ET, inside the cap
     steps:
       - uses: actions/checkout@v4
 
