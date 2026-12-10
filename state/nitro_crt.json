@@ -24,6 +24,9 @@
   "initial_equity": 100000.0,
   "last_line": "NITRO session over",
   "late_days": [],
+  "no_session": {
+    "2026-12-09": "late start (45m after the open) -- standing down"
+  },
   "open": {},
   "peak": 100000.0,
   "started": "2026-12-07",
