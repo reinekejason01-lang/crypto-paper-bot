@@ -52,6 +52,10 @@ jobs:
       - name: Run the session loop
         run: python nitro_crt_lane.py
 
+      # The save must land on main, and a save that did not land must turn the
+      # run red. The old loop ended with `break` on success and with a bare
+      # `sleep 8` on failure, so four failed pushes still left a green job that
+      # saved nothing -- a lost session record looked exactly like a saved one.
       - name: Save state, logs and the paper record
         if: always()
         run: |
@@ -64,6 +68,24 @@ jobs:
             exit 0
           fi
           git commit -m "nitro: $(date -u +%Y-%m-%dT%H:%MZ)"
+          pushed=0
           for i in 1 2 3 4; do
-            git pull --rebase --autostash && git push && break || sleep 8
+            if git pull --rebase --autostash && git push; then
+              pushed=1
+              break
+            fi
+            echo "push attempt $i failed; retrying in 8s"
+            sleep 8
           done
+          if [ "$pushed" -ne 1 ]; then
+            echo "::error::the session record did not reach origin/main; the commit is only local"
+            git status --short
+            exit 1
+          fi
+          commit="$(git rev-parse HEAD)"
+          git fetch --quiet origin main
+          if ! git merge-base --is-ancestor "$commit" origin/main; then
+            echo "::error::$commit is not on origin/main after the push"
+            exit 1
+          fi
+          echo "saved $commit on origin/main"

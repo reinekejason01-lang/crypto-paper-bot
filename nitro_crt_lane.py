@@ -136,8 +136,9 @@ def _fresh(conf: dict) -> dict:
             "initial_equity": float(conf["initial_equity"]),
             "peak": float(conf["initial_equity"]), "day": None,
             "day_start_equity": float(conf["initial_equity"]),
-            "started": None, "trades": 0, "wins": 0, "open": {}, "done": [],
-            "engine": {}, "last_line": "", "late_days": []}
+            "started": None,             "trades": 0, "wins": 0, "open": {}, "done": [],
+            "engine": {}, "last_line": "", "late_days": [],
+            "no_session": {}}
 
 
 # --------------------------------------------------------------------------- #
@@ -192,6 +193,12 @@ def poll_once(cfg: dict | None, state: dict | None = None, now: datetime | None 
     ok, why = _session_state(conf, now, state)
     if not ok:
         state["last_line"] = f"NITRO {why}"
+        # A weekday whose session never opened must leave a mark, or the day is
+        # a silent gap in the record. The day marker is left alone on purpose:
+        # moving it would let a late job start trading mid-session.
+        today = now.date()
+        if why != "weekend" and state.get("day") != today.isoformat():
+            state.setdefault("no_session", {}).setdefault(today.isoformat(), why)
         if log:
             log(f"NITRO {why}")
         if write:
