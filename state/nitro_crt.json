@@ -1,5 +1,5 @@
 {
-  "day": "2026-12-08",
+  "day": "2026-12-11",
   "day_start_equity": 100000.0,
   "done": [],
   "engine": {
@@ -11,7 +11,8 @@
     "risk_cap_pct": 0.75,
     "sessions": {
       "2026-12-07": {},
-      "2026-12-08": {}
+      "2026-12-08": {},
+      "2026-12-11": {}
     },
     "version": 1,
     "week": [
@@ -22,13 +23,13 @@
   },
   "equity": 100000.0,
   "initial_equity": 100000.0,
-  "last_line": "NITRO session over",
+  "last_line": "NITRO-measure 0 trades +0.00% (bias NONE) | today no trade",
   "late_days": [],
   "open": {},
   "peak": 100000.0,
   "started": "2026-12-07",
   "trades": 0,
-  "updated_at": "2026-12-10T13:02:12-05:00",
+  "updated_at": "2026-12-11T06:04:47-05:00",
   "version": 1,
   "wins": 0
 }
